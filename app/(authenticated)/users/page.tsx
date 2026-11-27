@@ -13,14 +13,14 @@ export default async function AdminPage() {
       <section className={`pixel-border ${styles.panel}`} aria-labelledby="admin-heading">
         <div className={styles.heading}>
           <h1 id="admin-heading">Users</h1>
-          <PixelButton href="/admin/new" className={styles.linkButton}>
+          <PixelButton href="/users/new" className={styles.linkButton}>
             Create user
           </PixelButton>
         </div>
         <ul className={styles.userList}>
           {users.map((user) => (
             <li key={user.id}>
-              <PixelButton href={`/admin/${user.id}`} className={styles.userLink}>
+              <PixelButton href={`/users/${user.id}`} className={styles.userLink}>
                 <span className={styles.identity}>
                   <UserAvatar name={user.name} decorative />
                   <span>{user.name}</span>

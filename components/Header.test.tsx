@@ -12,14 +12,47 @@ vi.mock("@/app/login/actions", () => ({
 }));
 
 describe("Header", () => {
-  it.each(["User", "Reader"] as const)("hides administration from %s", (role) => {
+  it.each(["User", "Reader", "Admin"] as const)("links %s's visible name to their own account on desktop and mobile", (role) => {
     render(<Header activeUserName="Tim" role={role} />);
-    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
+    const accountLinks = screen.getAllByRole("link", { name: "Tim" });
+    expect(accountLinks).toHaveLength(2);
+    for (const link of accountLinks) {
+      expect(link).toHaveTextContent("Tim");
+      expect(link).toHaveAttribute("href", "/user");
+      expect(within(link).queryByRole("img")).not.toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(screen.queryByRole("link", { name: "Account" })).not.toBeInTheDocument();
   });
 
-  it("links Admin to user management", () => {
+  it.each(["User", "Reader"] as const)("preserves household destinations for %s on desktop and in the mobile menu", (role) => {
+    render(<Header activeUserName="Tim" role={role} />);
+    const navigation = screen.getByRole("navigation", { name: "Main navigation" });
+    const destinations = ["/", "/calendar", "/events", "/updates"];
+    expect(within(navigation).getAllByRole("link").map((link) => link.getAttribute("href")))
+      .toEqual(destinations);
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+
+    const mobileMenu = within(document.getElementById("mobile-navigation")!);
+    expect(mobileMenu.getAllByRole("link").map((link) => link.getAttribute("href")))
+      .toEqual(destinations);
+  });
+
+  it("gives Admin only administrative destinations and sign-out", () => {
     render(<Header activeUserName="Admin" role="Admin" />);
-    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin");
+    const destinations = ["/users", "/settings"];
+    const mainNavigation = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(within(mainNavigation).getAllByRole("link").map((link) => link.getAttribute("href")))
+      .toEqual(destinations);
+    expect(screen.getByRole("link", { name: "Plan Your Chaos" })).toHaveAttribute("href", "/users");
+    expect(screen.getByRole("button", { name: "Logout" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    const mobileMenu = within(document.getElementById("mobile-navigation")!);
+    expect(mobileMenu.getAllByRole("link").map((link) => link.getAttribute("href")))
+      .toEqual(destinations);
+    expect(mobileMenu.getByRole("button", { name: "Logout" })).toBeInTheDocument();
   });
 
   it("renders the page links, logout button, and marks the current page", () => {

@@ -1,7 +1,6 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import QRCode from "qrcode";
 import {
   beginLogin,
   beginTotpEnrollment,
@@ -11,6 +10,7 @@ import {
 } from "@/lib/auth/login";
 import { getSessionToken } from "@/lib/auth/cookies";
 import { revokeSessionByToken } from "@/lib/auth/sessions";
+import { createTotpQrDataUrl } from "@/lib/auth/totp-qr";
 import { logger } from "@/lib/logging/logger";
 
 export type LoginFormState = {
@@ -125,11 +125,7 @@ async function prepareEnrollTotp(): Promise<LoginFormState> {
   if (enrollment.status === "expired") {
     return { error: enrollment.message };
   }
-  const qrDataUrl = await QRCode.toDataURL(enrollment.uri, {
-    margin: 0,
-    width: 200,
-    color: { dark: "#1A1026", light: "#D8C7FF" },
-  });
+  const qrDataUrl = await createTotpQrDataUrl(enrollment.uri);
   return {
     step: "enroll_totp",
     totpQrDataUrl: qrDataUrl,

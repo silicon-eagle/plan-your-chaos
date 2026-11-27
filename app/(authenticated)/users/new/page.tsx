@@ -10,7 +10,7 @@ export default async function NewAdminUserPage() {
     <main className={styles.page}>
       <section className={`pixel-border ${styles.panel}`} aria-labelledby="create-user-heading">
         <nav aria-label="Account navigation">
-          <PixelButton href="/admin" className={styles.linkButton}>
+          <PixelButton href="/users" className={styles.linkButton}>
             Back to users
           </PixelButton>
         </nav>

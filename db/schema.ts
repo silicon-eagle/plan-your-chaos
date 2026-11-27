@@ -1,4 +1,5 @@
 import { relations, sql } from "drizzle-orm";
+import { DEFAULT_AUTH_SETTINGS } from "../lib/auth/constants";
 import { USER_ROLE_IDS, type UserRole } from "../lib/auth/roles";
 import {
   boolean,
@@ -12,6 +13,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 export const loginChallengeStage = pgEnum("login_challenge_stage", [
@@ -34,6 +36,27 @@ export const userRoles = pgTable(
 export const seedInitializations = pgTable("seed_initializations", {
   key: text("key").primaryKey(),
 });
+
+export const applicationSettings = pgTable("application_settings", {
+  id: integer("id").primaryKey().default(1),
+  idleSessionMinutes: integer("idle_session_minutes").notNull()
+    .default(DEFAULT_AUTH_SETTINGS.idleSessionMinutes),
+  absoluteSessionMinutes: integer("absolute_session_minutes").notNull()
+    .default(DEFAULT_AUTH_SETTINGS.absoluteSessionMinutes),
+  challengeLifetimeMinutes: integer("challenge_lifetime_minutes").notNull()
+    .default(DEFAULT_AUTH_SETTINGS.challengeLifetimeMinutes),
+  lockoutMinutes: integer("lockout_minutes").notNull()
+    .default(DEFAULT_AUTH_SETTINGS.lockoutMinutes),
+  maxFailedAttempts: integer("max_failed_attempts").notNull()
+    .default(DEFAULT_AUTH_SETTINGS.maxFailedAttempts),
+}, (table) => [
+  check("application_settings_singleton", sql`${table.id} = 1`),
+  check("application_settings_positive", sql`
+    ${table.idleSessionMinutes} > 0 AND ${table.absoluteSessionMinutes} > 0
+    AND ${table.challengeLifetimeMinutes} > 0 AND ${table.lockoutMinutes} > 0
+    AND ${table.maxFailedAttempts} > 0
+  `),
+]);
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -152,6 +175,29 @@ export const sessions = pgTable(
     index("sessions_absolute_expires_at_idx").on(table.absoluteExpiresAt),
   ],
 );
+
+export const sessionHistory = pgTable("session_history", {
+  sessionId: integer("session_id").primaryKey(),
+  userId: integer("user_id").notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  signedInAt: timestamp("signed_in_at", { withTimezone: true }),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  idleExpiresAt: timestamp("idle_expires_at", { withTimezone: true }),
+  absoluteExpiresAt: timestamp("absolute_expires_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  signedOut: boolean("signed_out").notNull().default(false),
+}, (table) => [
+  index("session_history_user_id_idx").on(table.userId),
+]);
+
+export const accountTotpChanges = pgTable("account_totp_changes", {
+  sessionId: integer("session_id").primaryKey()
+    .references(() => sessions.id, { onDelete: "cascade" }),
+  challengeId: uuid("challenge_id").notNull(),
+  secretEncrypted: text("secret_encrypted").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 export const loginChallenges = pgTable(
   "login_challenges",

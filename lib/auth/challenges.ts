@@ -3,8 +3,10 @@ import "server-only";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { loginChallenges } from "@/db/schema";
-import { AUTH_LIMITS } from "./constants";
+import { MS_PER_MINUTE } from "./constants";
 import { setChallengeCookie } from "./cookies";
+import { assertCurrentCredentials } from "./credentials-lock";
+import { getAuthSettings } from "./settings";
 import { generateOpaqueToken, hashOpaqueToken } from "./tokens";
 
 export type LoginChallengeStage =
@@ -41,15 +43,19 @@ export async function createChallenge(
   userId: number,
   stage: LoginChallengeStage,
   now = new Date(),
+  expectedPasswordHash?: string,
 ): Promise<void> {
   const token = generateOpaqueToken();
   const tokenHash = hashOpaqueToken(token);
-  const expiresAt = new Date(now.getTime() + AUTH_LIMITS.challengeLifetimeMs);
+  const expiresAt = await getChallengeExpiry(now);
 
   await db.transaction(async (transaction) => {
     await transaction.execute(
       sql`select pg_advisory_xact_lock(${userId})`,
     );
+    if (expectedPasswordHash !== undefined) {
+      await assertCurrentCredentials(transaction, userId, { passwordHash: expectedPasswordHash });
+    }
     await invalidateUserChallenges(userId, now, transaction);
     await transaction.insert(loginChallenges).values({
       userId,
@@ -60,6 +66,11 @@ export async function createChallenge(
   });
 
   await setChallengeCookie(token, expiresAt);
+}
+
+export async function getChallengeExpiry(now: Date): Promise<Date> {
+  const { challengeLifetimeMinutes } = await getAuthSettings();
+  return new Date(now.getTime() + challengeLifetimeMinutes * MS_PER_MINUTE);
 }
 
 export async function findValidChallenge(

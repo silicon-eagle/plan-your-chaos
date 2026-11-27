@@ -67,7 +67,7 @@ export function AdminUserForm({
             </output>
             <p>Share it privately, then discard your copy.</p>
             {state.createdUserId && (
-              <PixelButton href={`/admin/${state.createdUserId}`} className={styles.linkButton}>
+              <PixelButton href={`/users/${state.createdUserId}`} className={styles.linkButton}>
                 Manage account
               </PixelButton>
             )}

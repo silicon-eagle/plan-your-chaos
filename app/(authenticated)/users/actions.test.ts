@@ -61,7 +61,7 @@ describe("admin server actions", () => {
       createdUserId: 2,
     });
     expect(mocks.createManagedUser).toHaveBeenCalledWith("Alice", "Reader");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/users");
   });
 
   it("does not return a previous temporary password after another operation", async () => {
@@ -75,7 +75,7 @@ describe("admin server actions", () => {
       allIcons: false,
       iconIds: [],
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/2");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/users/2");
   });
 
   it("passes selected Reader icons as unique numeric ids", async () => {
@@ -96,9 +96,9 @@ describe("admin server actions", () => {
     await expect(manageUserAction({}, form("delete", { confirmation: "Alice" })))
       .rejects.toThrow("NEXT_REDIRECT");
     expect(mocks.deleteManagedUser).toHaveBeenCalledWith(2, "Alice");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/2");
-    expect(mocks.redirect).toHaveBeenCalledWith("/admin");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/users");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/users/2");
+    expect(mocks.redirect).toHaveBeenCalledWith("/users");
   });
 
   it.each(["", "0", "-1", "1.5", "NaN", "9007199254740992"])(

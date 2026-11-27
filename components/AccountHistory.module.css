@@ -1,0 +1,61 @@
+.history {
+  display: grid;
+  margin: 0.75rem 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  border-top: 2px solid var(--primary);
+}
+
+.history summary {
+  min-height: 44px;
+  padding: 0.5rem 0;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.history summary::marker {
+  color: var(--highlight);
+}
+
+.history summary:focus-visible {
+  outline: 3px solid var(--highlight);
+  outline-offset: 2px;
+}
+
+.signInTime {
+  margin-inline-start: 0.75rem;
+}
+
+.details {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  line-height: 1.5;
+}
+
+.details div,
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.details dt {
+  color: var(--highlight);
+}
+
+.details dd {
+  margin: 0;
+}
+
+.pagination {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}

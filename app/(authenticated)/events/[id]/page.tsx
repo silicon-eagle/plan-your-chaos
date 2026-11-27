@@ -5,11 +5,11 @@ import { UserAvatar } from "@/components/UserAvatar/UserAvatar";
 import { db } from "@/db";
 import { eventAttendants, events, icons, users } from "@/db/schema";
 import { parsePositiveInteger } from "@/app/api/events/validation";
-import { requirePageSession } from "@/lib/auth/authorization";
 import type { AuthenticatedSession } from "@/lib/auth/sessions";
 import { canEditEvents, USER_ROLE_IDS } from "@/lib/auth/roles";
 import { eventVisibility } from "@/lib/events/visibility";
 import { daysDiff, getDateLabel } from "@/lib/calendar/utils";
+import { requireHouseholdPageSession } from "../../household-session";
 import { EventActions } from "./EventActions";
 import { OtherAttendees } from "./OtherAttendees";
 import styles from "../events.module.css";
@@ -80,14 +80,13 @@ async function getPrevEvent(
 }
 
 export default async function EventPage({ params }: EventPageProps) {
+  const session = await requireHouseholdPageSession();
   const { id } = await params;
   const eventId = parsePositiveInteger(id);
 
   if (!eventId) {
     notFound();
   }
-
-  const session = await requirePageSession();
 
   const [event] = await db
     .select({

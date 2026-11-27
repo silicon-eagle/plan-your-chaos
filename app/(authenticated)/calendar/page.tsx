@@ -1,10 +1,10 @@
 import { Calendar } from "@/components/Calendar/Calendar";
-import { requirePageSession } from "@/lib/auth/authorization";
 import { canEditEvents } from "@/lib/auth/roles";
+import { requireHouseholdPageSession } from "../household-session";
 import styles from "./page.module.css";
 
 export default async function CalendarPage() {
-  const session = await requirePageSession();
+  const session = await requireHouseholdPageSession();
 
   return (
     <main className={styles.page}>

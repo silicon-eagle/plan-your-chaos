@@ -1,0 +1,9 @@
+.panel {
+  min-width: 0;
+}
+
+@media (max-width: 42rem) {
+  .panel:global(.user-panel) {
+    padding: 1rem;
+  }
+}

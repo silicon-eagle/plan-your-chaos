@@ -3,12 +3,15 @@ import "server-only";
 import { and, eq, isNull, lt, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { AUTH_LIMITS } from "./constants";
+import type { LoginCredentials } from "./credentials-lock";
+import { CredentialsChangedError } from "./errors";
+import { recordFailedAttempt } from "./failures";
 import {
   advanceChallenge,
   consumeChallenge,
   createChallenge,
   findValidChallenge,
+  getChallengeExpiry,
   storePendingTotpSecret,
 } from "./challenges";
 import {
@@ -22,6 +25,7 @@ import {
   verifyPassword,
 } from "./passwords";
 import { createSession } from "./sessions";
+import { getAuthSettings } from "./settings";
 import { generateOpaqueToken, hashOpaqueToken } from "./tokens";
 import { createTotpEnrollment, verifyTotpCode } from "./totp";
 import { decryptTotpSecret, encryptTotpSecret } from "./totp-encryption";
@@ -85,11 +89,7 @@ export async function beginLogin(
       return { status: "invalid", message: GENERIC_FAILURE };
     }
     // Expired lockout — clear and restart from zero
-    await db
-      .update(users)
-      .set({ lockedUntil: null, failedLoginCount: 0 })
-      .where(eq(users.id, user.id));
-    user.failedLoginCount = 0;
+    await clearExpiredLockout(user.id, user.lockedUntil);
   }
 
   // 3. Verify password
@@ -99,24 +99,20 @@ export async function beginLogin(
 
   const passwordValid = await verifyPassword(user.passwordHash, input.password);
   if (!passwordValid) {
-    await incrementFailedAttempts(user.id, user.failedLoginCount, now);
+    await incrementFailedAttempts(user.id, now);
     return { status: "invalid", message: GENERIC_FAILURE };
   }
 
-  // 4. Verify enrolled TOTP before any required password setup.
-  if (user.totpSecretEncrypted && user.totpEnabledAt) {
-    await createChallenge(user.id, "verify_totp", now);
-    return { status: "verify_totp" };
+  // Verify enrolled TOTP before any required password setup.
+  const stage = user.totpSecretEncrypted && user.totpEnabledAt ? "verify_totp"
+    : user.mustSetPassword ? "set_password" : "enroll_totp";
+  try {
+    await createChallenge(user.id, stage, now, user.passwordHash);
+  } catch (error) {
+    if (!(error instanceof CredentialsChangedError)) throw error;
+    return { status: "invalid", message: GENERIC_FAILURE };
   }
-
-  if (user.mustSetPassword) {
-    await createChallenge(user.id, "set_password", now);
-    return { status: "set_password" };
-  }
-
-  // TOTP absent — enrollment challenge
-  await createChallenge(user.id, "enroll_totp", now);
-  return { status: "enroll_totp" };
+  return { status: stage };
 }
 
 // ── completeTotpLogin ─────────────────────────────────────────────────────
@@ -148,22 +144,18 @@ export async function completeTotpLogin(
     if (now < user.lockedUntil) {
       return { status: "invalid", message: GENERIC_FAILURE };
     }
-    await db
-      .update(users)
-      .set({ lockedUntil: null, failedLoginCount: 0 })
-      .where(eq(users.id, user.id));
-    user.failedLoginCount = 0;
+    await clearExpiredLockout(user.id, user.lockedUntil);
   }
 
   if (!user.totpSecretEncrypted || !user.totpEnabledAt) {
-    await incrementFailedAttempts(user.id, user.failedLoginCount, now);
+    await incrementFailedAttempts(user.id, now);
     return { status: "invalid", message: GENERIC_FAILURE };
   }
 
   const secret = decryptTotpSecret(user.totpSecretEncrypted);
   const totpResult = verifyTotpCode(secret, code, now);
   if (!totpResult.valid) {
-    await incrementFailedAttempts(user.id, user.failedLoginCount, now);
+    await incrementFailedAttempts(user.id, now);
     return { status: "invalid", message: GENERIC_FAILURE };
   }
 
@@ -172,12 +164,13 @@ export async function completeTotpLogin(
     totpResult.counter !== null &&
     totpResult.counter <= user.lastTotpCounter
   ) {
-    await incrementFailedAttempts(user.id, user.failedLoginCount, now);
+    await incrementFailedAttempts(user.id, now);
     return { status: "invalid", message: GENERIC_FAILURE };
   }
 
-  const newToken = user.mustSetPassword ? generateOpaqueToken() : null;
-  const newExpiresAt = new Date(now.getTime() + AUTH_LIMITS.challengeLifetimeMs);
+  const nextChallenge = user.mustSetPassword
+    ? { token: generateOpaqueToken(), expiresAt: await getChallengeExpiry(now) }
+    : null;
   let completed = false;
   try {
     completed = await db.transaction(async (tx) => {
@@ -189,11 +182,11 @@ export async function completeTotpLogin(
       );
       if (!counterClaimed) return false;
 
-      const challengeClaimed = newToken
+      const challengeClaimed = nextChallenge
         ? await advanceChallenge(challenge, {
-            tokenHash: hashOpaqueToken(newToken),
+            tokenHash: hashOpaqueToken(nextChallenge.token),
             stage: "set_password",
-            expiresAt: newExpiresAt,
+            expiresAt: nextChallenge.expiresAt,
           }, now, tx)
         : await consumeChallenge(challenge, now, tx);
       if (!challengeClaimed) throw new TotpCompletionRace();
@@ -204,18 +197,20 @@ export async function completeTotpLogin(
   }
 
   if (!completed) {
-    await incrementFailedAttempts(user.id, user.failedLoginCount, now);
+    await incrementFailedAttempts(user.id, now);
     return { status: "invalid", message: GENERIC_FAILURE };
   }
 
-  if (newToken) {
-    await setChallengeCookie(newToken, newExpiresAt);
+  if (nextChallenge) {
+    await setChallengeCookie(nextChallenge.token, nextChallenge.expiresAt);
     return { status: "set_password" };
   }
 
   await clearChallengeCookie();
-  await createSession(challenge.userId, now);
-  return { status: "authenticated" };
+  return issueLoginSession(challenge.userId, now, {
+    passwordHash: user.passwordHash,
+    totpSecretEncrypted: user.totpSecretEncrypted,
+  });
 }
 
 // ── completePasswordSetup ─────────────────────────────────────────────────
@@ -258,9 +253,7 @@ export async function completePasswordSetup(
     // Advance challenge to enroll_totp — atomically with user update
     const newToken = generateOpaqueToken();
     const newTokenHash = hashOpaqueToken(newToken);
-    const newExpiresAt = new Date(
-      now.getTime() + AUTH_LIMITS.challengeLifetimeMs,
-    );
+    const newExpiresAt = await getChallengeExpiry(now);
 
     const advanced = await db.transaction(async (tx) => {
       const claimed = await advanceChallenge(
@@ -286,6 +279,9 @@ export async function completePasswordSetup(
 
   // User already has TOTP — consume challenge and authenticate
   const consumed = await db.transaction(async (tx) => {
+    const [locked] = await tx.select({ id: users.id }).from(users)
+      .where(eq(users.id, challenge.userId)).for("update").limit(1);
+    if (!locked) return false;
     const claimed = await consumeChallenge(challenge, now, tx);
     if (!claimed) return false;
 
@@ -300,8 +296,10 @@ export async function completePasswordSetup(
     return { status: "expired", message: CHALLENGE_EXPIRED };
   }
   await clearChallengeCookie();
-  await createSession(challenge.userId, now);
-  return { status: "authenticated" };
+  return issueLoginSession(challenge.userId, now, {
+    passwordHash: newHash,
+    totpSecretEncrypted: user.totpSecretEncrypted,
+  });
 }
 
 // ── beginTotpEnrollment ───────────────────────────────────────────────────
@@ -384,11 +382,14 @@ export async function completeTotpEnrollment(
   }
 
   // Move encrypted secret to user and consume challenge — atomically
-  const consumed = await db.transaction(async (tx) => {
+  const enrolled = await db.transaction(async (tx) => {
+    const [locked] = await tx.select({ id: users.id }).from(users)
+      .where(eq(users.id, challenge.userId)).for("update").limit(1);
+    if (!locked) return undefined;
     const claimed = await consumeChallenge(challenge, now, tx);
-    if (!claimed) return false;
+    if (!claimed) return undefined;
 
-    await tx
+    const [updated] = await tx
       .update(users)
       .set({
         totpSecretEncrypted: challenge.pendingTotpSecretEncrypted,
@@ -403,64 +404,48 @@ export async function completeTotpEnrollment(
             }
           : {}),
       })
-      .where(eq(users.id, challenge.userId));
-    return true;
+      .where(eq(users.id, challenge.userId))
+      .returning({ passwordHash: users.passwordHash });
+    return updated;
   });
 
-  if (!consumed) {
+  if (!enrolled) {
     return { status: "expired", message: CHALLENGE_EXPIRED };
   }
   await clearChallengeCookie();
-  await createSession(challenge.userId, now);
-  return { status: "authenticated" };
+  return issueLoginSession(challenge.userId, now, {
+    passwordHash: enrolled.passwordHash,
+    totpSecretEncrypted: challenge.pendingTotpSecretEncrypted,
+  });
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────
 
+async function issueLoginSession(
+  userId: number,
+  now: Date,
+  credentials: LoginCredentials,
+): Promise<{ status: "authenticated" } | { status: "expired"; message: string }> {
+  try {
+    await createSession(userId, now, credentials);
+    return { status: "authenticated" };
+  } catch (error) {
+    if (!(error instanceof CredentialsChangedError)) throw error;
+    return { status: "expired", message: CHALLENGE_EXPIRED };
+  }
+}
+
+async function clearExpiredLockout(userId: number, expiredDeadline: Date): Promise<void> {
+  await db.update(users)
+    .set({ lockedUntil: null, failedLoginCount: 0 })
+    .where(and(eq(users.id, userId), eq(users.lockedUntil, expiredDeadline)));
+}
+
 async function incrementFailedAttempts(
   userId: number,
-  currentCount: number,
   now: Date,
 ): Promise<void> {
-  let expectedCount = currentCount;
-
-  for (let attempt = 0; attempt < AUTH_LIMITS.maxFailedAttempts; attempt += 1) {
-    const nextCount = expectedCount + 1;
-    const updated = await db
-      .update(users)
-      .set({
-        failedLoginCount:
-          nextCount >= AUTH_LIMITS.maxFailedAttempts ? 0 : nextCount,
-        lockedUntil:
-          nextCount >= AUTH_LIMITS.maxFailedAttempts
-            ? new Date(now.getTime() + AUTH_LIMITS.lockoutMs)
-            : null,
-      })
-      .where(
-        and(
-          eq(users.id, userId),
-          eq(users.failedLoginCount, expectedCount),
-          isNull(users.lockedUntil),
-        ),
-      )
-      .returning({ id: users.id });
-
-    if (updated.length === 1) return;
-
-    const [current] = await db
-      .select({
-        failedLoginCount: users.failedLoginCount,
-        lockedUntil: users.lockedUntil,
-      })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-
-    if (!current || (current.lockedUntil && now < current.lockedUntil)) return;
-    expectedCount = current.failedLoginCount;
-  }
-
-  throw new Error("Could not update failed login count");
+  await recordFailedAttempt(db, userId, now, await getAuthSettings());
 }
 
 async function claimTotpCounter(

@@ -51,9 +51,9 @@ export async function manageUserAction(
         result = { message: "Account updated.", updatedUserId: userId };
       } else if (operation === "delete") {
         await deleteManagedUser(userId, field("confirmation"));
-        revalidatePath(`/admin/${userId}`);
-        revalidatePath("/admin");
-        redirect("/admin");
+        revalidatePath(`/users/${userId}`);
+        revalidatePath("/users");
+        redirect("/users");
       } else if (operation === "issue-password") {
         const temporaryPassword = await issueTemporaryPassword(userId);
         result = {
@@ -70,11 +70,11 @@ export async function manageUserAction(
       } else {
         throw new AdminValidationError("Invalid account operation.");
       }
-      if (!result.signedOut) revalidatePath(`/admin/${userId}`);
+      if (!result.signedOut) revalidatePath(`/users/${userId}`);
     }
     // Re-rendering a protected page after self-reset would redirect before the
     // administrator could copy their one-time temporary password.
-    if (!result.signedOut) revalidatePath("/admin");
+    if (!result.signedOut) revalidatePath("/users");
     return result;
   } catch (error) {
     if (error instanceof AdminValidationError) return { error: error.message };

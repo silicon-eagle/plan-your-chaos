@@ -37,6 +37,16 @@ afterEach(() => {
 });
 
 describe("Home", () => {
+  it("redirects an authenticated Admin to Users instead of the household dashboard", async () => {
+    mocks.getSession.mockResolvedValue({
+      user: { id: 1, name: "Alice", role: "Admin" },
+    });
+
+    await expect(Home()).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT;replace;/users;"),
+    });
+  });
+
   it("renders only Login when unauthenticated", async () => {
     mocks.getSession.mockResolvedValue(null);
     render(await Home());

@@ -1,12 +1,12 @@
 import { asc, eq } from "drizzle-orm";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { EventForm } from "@/components/EventForm/EventForm";
 import { db } from "@/db";
 import { eventAttendants, events, icons, users } from "@/db/schema";
 import { parsePositiveInteger } from "@/app/api/events/validation";
-import { requirePageRole } from "@/lib/auth/authorization";
 import { formatDateKey } from "@/lib/calendar/utils";
 import { chooseRandomIcon } from "@/lib/events/icons";
+import { requireHouseholdPageSession } from "../../../household-session";
 import { updateEvent } from "./actions";
 import styles from "../../events.module.css";
 
@@ -25,6 +25,7 @@ function formatDateTimeLocal(date: Date) {
 }
 
 export default async function EditEventPage({ params }: EditEventPageProps) {
+  const session = await requireHouseholdPageSession();
   const { id } = await params;
   const eventId = parsePositiveInteger(id);
 
@@ -32,7 +33,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
     notFound();
   }
 
-  await requirePageRole(["User"]);
+  if (session.user.role !== "User") redirect("/");
 
   const [event] = await db
     .select()

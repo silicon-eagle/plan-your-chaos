@@ -15,6 +15,7 @@ const challengeMocks = vi.hoisted(() => ({
   advanceChallenge: vi.fn(),
   consumeChallenge: vi.fn(),
   findValidChallenge: vi.fn(),
+  getChallengeExpiry: vi.fn(),
   invalidateUserChallenges: vi.fn(),
   storePendingTotpSecret: vi.fn(),
 }));
@@ -60,6 +61,7 @@ vi.mock("./passwords", () => passwordMocks);
 vi.mock("./totp", () => totpMocks);
 vi.mock("./totp-encryption", () => encryptionMocks);
 vi.mock("./sessions", () => sessionMocks);
+vi.mock("./settings", () => ({ getAuthSettings: vi.fn() }));
 
 import {
   beginLogin,
@@ -68,14 +70,15 @@ import {
   completePasswordSetup,
   completeTotpEnrollment,
 } from "./login";
-import { AUTH_LIMITS } from "./constants";
+import { AUTH_LIMITS, DEFAULT_AUTH_SETTINGS } from "./constants";
+import { getAuthSettings } from "./settings";
 import { hashOpaqueToken } from "./tokens";
 
 // ── Mock chain helpers ────────────────────────────────────────────────────
 
 function selectReturning(result: unknown[]) {
   const limit = vi.fn().mockResolvedValue(result);
-  const where = vi.fn(() => ({ limit }));
+  const where = vi.fn(() => ({ limit, for: () => ({ limit }) }));
   return { from: vi.fn(() => ({ where })) };
 }
 
@@ -109,6 +112,20 @@ function updateReturningChain(
 // ── Fixtures ──────────────────────────────────────────────────────────────
 
 const baseNow = new Date("2026-08-28T12:00:00.000Z");
+
+function expectFailedAttemptUpdate(
+  values: Record<string, unknown>,
+  threshold = 5,
+  deadline = "2026-08-28T12:15:00.000Z",
+) {
+  const dialect = new PgDialect();
+  const count = dialect.sqlToQuery((values.failedLoginCount as SQLWrapper).getSQL());
+  const lock = dialect.sqlToQuery((values.lockedUntil as SQLWrapper).getSQL());
+  expect(count.sql).toMatch(/"failed_login_count" >= \$1 THEN 0 ELSE .*"failed_login_count" \+ 1 END/);
+  expect(count.params).toEqual([threshold - 1]);
+  expect(lock.sql).toMatch(/"failed_login_count" >= \$1 THEN \$2::timestamptz ELSE NULL END/);
+  expect(lock.params).toEqual([threshold - 1, deadline]);
+}
 
 const userWithTotp = {
   id: 1,
@@ -182,11 +199,15 @@ const verifyTotpChallenge = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getAuthSettings).mockResolvedValue(DEFAULT_AUTH_SETTINGS);
   dbMocks.transaction.mockImplementation(async (fn: (tx: typeof dbMocks) => Promise<unknown>) => fn(dbMocks));
   challengeMocks.createChallenge.mockResolvedValue(undefined);
   challengeMocks.advanceChallenge.mockResolvedValue(true);
   challengeMocks.consumeChallenge.mockResolvedValue(true);
   challengeMocks.findValidChallenge.mockResolvedValue(null);
+  challengeMocks.getChallengeExpiry.mockImplementation(async (now: Date) =>
+    new Date(now.getTime() + AUTH_LIMITS.challengeLifetimeMs),
+  );
   challengeMocks.invalidateUserChallenges.mockResolvedValue(undefined);
   challengeMocks.storePendingTotpSecret.mockResolvedValue(true);
   cookieMocks.getChallengeToken.mockResolvedValue(undefined);
@@ -226,7 +247,7 @@ describe("beginLogin", () => {
       expect(query.sql).toBe('lower("users"."name") = lower($1)');
       expect(query.params).toEqual([username]);
       expect(result).toEqual({ status: "verify_totp" });
-      expect(challengeMocks.createChallenge).toHaveBeenCalledWith(1, "verify_totp", baseNow);
+      expect(challengeMocks.createChallenge).toHaveBeenCalledWith(1, "verify_totp", baseNow, userWithTotp.passwordHash);
       expect(sessionMocks.createSession).not.toHaveBeenCalled();
     },
   );
@@ -242,7 +263,7 @@ describe("beginLogin", () => {
     );
 
     expect(result).toEqual({ status: "verify_totp" });
-    expect(challengeMocks.createChallenge).toHaveBeenCalledWith(1, "verify_totp", baseNow);
+    expect(challengeMocks.createChallenge).toHaveBeenCalledWith(1, "verify_totp", baseNow, userWithTotp.passwordHash);
     expect(totpMocks.verifyTotpCode).not.toHaveBeenCalled();
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
   });
@@ -287,7 +308,7 @@ describe("beginLogin", () => {
     );
 
     expect(result.status).toBe("invalid");
-    expect(setValues.failedLoginCount).toBe(1);
+    expectFailedAttemptUpdate(setValues);
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
   });
 
@@ -316,17 +337,15 @@ describe("beginLogin", () => {
     expect(query.sql).toContain('"locked_until" is null');
   });
 
-  it("fails safely when concurrent counter updates never make progress", async () => {
+  it("returns invalid without retrying when a concurrent lock prevents recording the failure", async () => {
     dbMocks.select.mockReturnValue(selectReturning([userWithTotp]));
     passwordMocks.verifyPassword.mockResolvedValue(false);
     dbMocks.update.mockReturnValue(updateReturningChain([]));
 
-    await expect(
-      beginLogin(
-        { username: "Alice", password: "wrong" },
-        baseNow,
-      ),
-    ).rejects.toThrow("Could not update failed login count");
+    const result = await beginLogin({ username: "Alice", password: "wrong" }, baseNow);
+
+    expect(result.status).toBe("invalid");
+    expect(dbMocks.update).toHaveBeenCalledOnce();
   });
 
   it("locks the account after five consecutive failures", async () => {
@@ -342,10 +361,22 @@ describe("beginLogin", () => {
       baseNow,
     );
 
-    expect(setValues.failedLoginCount).toBe(0);
-    expect(setValues.lockedUntil).toEqual(
-      new Date(baseNow.getTime() + AUTH_LIMITS.lockoutMs),
-    );
+    expectFailedAttemptUpdate(setValues);
+  });
+
+  it("locks an account at the configured threshold for the configured duration", async () => {
+    vi.mocked(getAuthSettings).mockResolvedValue({
+      ...DEFAULT_AUTH_SETTINGS,
+      maxFailedAttempts: 2,
+      lockoutMinutes: 20,
+    });
+    dbMocks.select.mockReturnValue(selectReturning([{ ...userWithTotp, failedLoginCount: 1 }]));
+    const update = updateChain();
+    dbMocks.update.mockReturnValue(update);
+
+    await beginLogin({ username: "Alice", password: "wrong" }, baseNow);
+
+    expectFailedAttemptUpdate(update.set.mock.calls[0][0], 2, "2026-08-28T12:20:00.000Z");
   });
 
   it("skips password verification when locked and returns invalid", async () => {
@@ -373,7 +404,12 @@ describe("beginLogin", () => {
     dbMocks.select.mockReturnValue(selectReturning([expiredLockUser]));
     passwordMocks.verifyPassword.mockResolvedValue(true);
     let values: Record<string, unknown> = {};
-    dbMocks.update.mockReturnValue(updateChain((v) => { values = v; }));
+    let guard: SQLWrapper | undefined;
+    dbMocks.update.mockReturnValue(updateReturningChain(
+      [{ id: 1 }],
+      (v) => { values = v; },
+      (condition) => { guard = condition as SQLWrapper; },
+    ));
 
     const result = await beginLogin(
       { username: "Alice", password: "correct" },
@@ -382,6 +418,9 @@ describe("beginLogin", () => {
 
     expect(result).toEqual({ status: "verify_totp" });
     expect(values).toEqual({ lockedUntil: null, failedLoginCount: 0 });
+    const query = new PgDialect().sqlToQuery(guard!.getSQL());
+    expect(query.sql).toMatch(/"locked_until" =/);
+    expect(query.params).toContain(expiredLockUser.lockedUntil.toISOString());
   });
 
   it("requires TOTP first for temp password + existing TOTP", async () => {
@@ -398,6 +437,7 @@ describe("beginLogin", () => {
       1,
       "verify_totp",
       baseNow,
+      userTempPasswordWithTotp.passwordHash,
     );
     expect(totpMocks.verifyTotpCode).not.toHaveBeenCalled();
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
@@ -415,10 +455,9 @@ describe("beginLogin", () => {
     expect(await beginLogin({ username: "Alice", password: "wrong" }, baseNow)).toEqual({
       status: "invalid", message: "Invalid credentials.",
     });
-    expect(updates).toEqual([
-      { lockedUntil: null, failedLoginCount: 0 },
-      { failedLoginCount: 1, lockedUntil: null },
-    ]);
+    expect(updates).toHaveLength(2);
+    expect(updates[0]).toEqual({ lockedUntil: null, failedLoginCount: 0 });
+    expectFailedAttemptUpdate(updates[1]);
   });
 
   it("creates a set_password challenge for temp password + no TOTP", async () => {
@@ -435,6 +474,7 @@ describe("beginLogin", () => {
       1,
       "set_password",
       baseNow,
+      userTempPasswordNoTotp.passwordHash,
     );
     expect(totpMocks.verifyTotpCode).not.toHaveBeenCalled();
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
@@ -454,6 +494,7 @@ describe("beginLogin", () => {
       1,
       "enroll_totp",
       baseNow,
+      userNoTotp.passwordHash,
     );
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
   });
@@ -531,7 +572,10 @@ describe("completeTotpLogin", () => {
       lockedUntil: null,
     });
     expect(cookieMocks.clearChallengeCookie).toHaveBeenCalled();
-    expect(sessionMocks.createSession).toHaveBeenCalledWith(1, baseNow);
+    expect(sessionMocks.createSession).toHaveBeenCalledWith(1, baseNow, {
+      passwordHash: userWithTotp.passwordHash,
+      totpSecretEncrypted: userWithTotp.totpSecretEncrypted,
+    });
   });
 
     it("rotates the existing challenge to password setup after claiming TOTP", async () => {
@@ -594,8 +638,6 @@ describe("completeTotpLogin", () => {
       dbMocks.update
         .mockReturnValueOnce(updateReturningChain([], undefined, (c) => { condition = c as SQLWrapper; }))
         .mockReturnValueOnce(updateReturningChain([]));
-      dbMocks.select.mockReturnValueOnce(selectReturning([{ ...userWithTotp, mustSetPassword }]))
-        .mockReturnValueOnce(selectReturning([{ failedLoginCount: 0, lockedUntil: new Date(baseNow.getTime() + 60_000) }]));
 
       const result = await completeTotpLogin("123456", baseNow);
       const query = new PgDialect().sqlToQuery(condition!.getSQL());
@@ -620,10 +662,9 @@ describe("completeTotpLogin", () => {
       expect(await completeTotpLogin("000000", baseNow)).toEqual({
         status: "invalid", message: "Invalid credentials.",
       });
-      expect(updates).toEqual([
-        { lockedUntil: null, failedLoginCount: 0 },
-        { failedLoginCount: 1, lockedUntil: null },
-      ]);
+      expect(updates).toHaveLength(2);
+      expect(updates[0]).toEqual({ lockedUntil: null, failedLoginCount: 0 });
+      expectFailedAttemptUpdate(updates[1]);
     });
   it("returns expired for a missing challenge cookie", async () => {
     cookieMocks.getChallengeToken.mockResolvedValue(undefined);
@@ -693,7 +734,7 @@ describe("completeTotpLogin", () => {
     const result = await completeTotpLogin("000000", baseNow);
 
     expect(result).toEqual({ status: "invalid", message: "Invalid credentials." });
-    expect(failureUpdate.failedLoginCount).toBe(1);
+    expectFailedAttemptUpdate(failureUpdate);
     expect(challengeMocks.consumeChallenge).not.toHaveBeenCalled();
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
   });
@@ -708,7 +749,7 @@ describe("completeTotpLogin", () => {
     const result = await completeTotpLogin("123456", baseNow);
 
     expect(result).toEqual({ status: "invalid", message: "Invalid credentials." });
-    expect(failureUpdate.failedLoginCount).toBe(1);
+    expectFailedAttemptUpdate(failureUpdate);
     expect(challengeMocks.consumeChallenge).not.toHaveBeenCalled();
   });
 
@@ -723,7 +764,7 @@ describe("completeTotpLogin", () => {
     const result = await completeTotpLogin("123456", baseNow);
 
     expect(result).toEqual({ status: "invalid", message: "Invalid credentials." });
-    expect(failureUpdate.failedLoginCount).toBe(1);
+    expectFailedAttemptUpdate(failureUpdate);
     expect(challengeMocks.consumeChallenge).not.toHaveBeenCalled();
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
   });
@@ -740,10 +781,7 @@ describe("completeTotpLogin", () => {
     const result = await completeTotpLogin("000000", baseNow);
 
     expect(result).toEqual({ status: "invalid", message: "Invalid credentials." });
-    expect(failureUpdate.failedLoginCount).toBe(0);
-    expect(failureUpdate.lockedUntil).toEqual(
-      new Date(baseNow.getTime() + AUTH_LIMITS.lockoutMs),
-    );
+    expectFailedAttemptUpdate(failureUpdate);
   });
 
   it("rolls back the counter claim when challenge consumption loses a race", async () => {
@@ -776,7 +814,6 @@ describe("completeTotpLogin", () => {
     let failureUpdate: Record<string, unknown> = {};
     dbMocks.update.mockImplementation(() => updateChain((values) => {
       failureUpdate = values;
-      committedState.failedLoginCount = values.failedLoginCount as number;
       operations.push("failure-update");
     }));
 
@@ -784,12 +821,11 @@ describe("completeTotpLogin", () => {
 
     expect(result).toEqual({ status: "invalid", message: "Invalid credentials." });
     expect(committedState.lastTotpCounter).toBe(100);
-    expect(committedState.failedLoginCount).toBe(1);
     expect(operations).toEqual([
       "counter-claim",
       "failure-update",
     ]);
-    expect(failureUpdate.failedLoginCount).toBe(1);
+    expectFailedAttemptUpdate(failureUpdate);
     expect(sessionMocks.createSession).not.toHaveBeenCalled();
     expect(cookieMocks.clearChallengeCookie).not.toHaveBeenCalled();
   });
@@ -896,7 +932,10 @@ describe("completePasswordSetup", () => {
     expect(result).toEqual({ status: "authenticated" });
     expect(dbMocks.transaction).toHaveBeenCalled();
     expect(cookieMocks.clearChallengeCookie).toHaveBeenCalled();
-    expect(sessionMocks.createSession).toHaveBeenCalledWith(1, baseNow);
+    expect(sessionMocks.createSession).toHaveBeenCalledWith(1, baseNow, {
+      passwordHash: "$new-argon2-hash",
+      totpSecretEncrypted: userWithTotp.totpSecretEncrypted,
+    });
   });
 
   it("does not create a session when another request consumed the password challenge", async () => {
@@ -1011,12 +1050,16 @@ describe("completeTotpEnrollment", () => {
   beforeEach(() => {
     cookieMocks.getChallengeToken.mockResolvedValue("enroll-tok");
     challengeMocks.findValidChallenge.mockResolvedValue(enrollChallenge);
+    dbMocks.select.mockReturnValue(selectReturning([{ id: 1 }]));
     dbMocks.update.mockReturnValue(updateChain());
   });
 
   it("moves encrypted secret to user and creates a session", async () => {
     const sets: Record<string, unknown>[] = [];
-    dbMocks.update.mockReturnValue(updateChain((v) => sets.push(v)));
+    dbMocks.update.mockReturnValue(updateReturningChain(
+      [{ passwordHash: "$argon2-hash" }],
+      (v) => sets.push(v),
+    ));
 
     const result = await completeTotpEnrollment("123456", baseNow);
 
@@ -1032,7 +1075,10 @@ describe("completeTotpEnrollment", () => {
     expect(userSet!.lockedUntil).toBeNull();
 
     expect(cookieMocks.clearChallengeCookie).toHaveBeenCalled();
-    expect(sessionMocks.createSession).toHaveBeenCalledWith(1, baseNow);
+    expect(sessionMocks.createSession).toHaveBeenCalledWith(1, baseNow, {
+      passwordHash: "$argon2-hash",
+      totpSecretEncrypted: enrollChallenge.pendingTotpSecretEncrypted,
+    });
   });
 
   it("applies a pending password hash in the same transaction as TOTP enrollment", async () => {
