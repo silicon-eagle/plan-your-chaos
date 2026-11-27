@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const adminStyles = readFileSync(
-  "app/(authenticated)/admin/admin.module.css",
+  "app/(authenticated)/users/admin.module.css",
   "utf8",
 );
 

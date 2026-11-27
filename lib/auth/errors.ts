@@ -11,3 +11,10 @@ export class UserNotFoundError extends AuthError {
     this.name = "UserNotFoundError";
   }
 }
+
+export class CredentialsChangedError extends AuthError {
+  constructor() {
+    super("Credentials changed during sign-in");
+    this.name = "CredentialsChangedError";
+  }
+}

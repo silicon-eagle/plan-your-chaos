@@ -5,8 +5,8 @@ import {
   getDateLabel,
   parseDateKey,
 } from "@/lib/calendar/utils";
-import { requirePageSession } from "@/lib/auth/authorization";
 import { canEditEvents } from "@/lib/auth/roles";
+import { requireHouseholdPageSession } from "../../household-session";
 import { DayNavigation } from "./DayNavigation";
 import styles from "./page.module.css";
 
@@ -15,14 +15,13 @@ type DayPageProps = {
 };
 
 export default async function DayPage({ params }: DayPageProps) {
+  const session = await requireHouseholdPageSession();
   const { date: dateKey } = await params;
   const date = parseDateKey(dateKey);
 
   if (!date) {
     notFound();
   }
-
-  const session = await requirePageSession();
 
   return (
     <main className={styles.page}>

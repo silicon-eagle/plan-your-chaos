@@ -5,20 +5,21 @@ import { PixelButton } from "@/components/PixelButton/PixelButton";
 import styles from "./login.module.css";
 
 type Props = {
+  id?: string;
   label: string;
   name: string;
   autoComplete: "current-password" | "new-password";
 };
 
-export function PasswordField({ label, name, autoComplete }: Props) {
+export function PasswordField({ label, name, id = name, autoComplete }: Props) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div className={styles.field}>
-      <label htmlFor={name}>{label}</label>
+      <label htmlFor={id}>{label}</label>
       <div className={styles.passwordControl}>
         <input
-          id={name}
+          id={id}
           name={name}
           type={visible ? "text" : "password"}
           required
@@ -31,7 +32,7 @@ export function PasswordField({ label, name, autoComplete }: Props) {
         <PixelButton
           type="button"
           className={styles.passwordVisibilityButton}
-          aria-controls={name}
+          aria-controls={id}
           aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
           onClick={() => setVisible((current) => !current)}
         >

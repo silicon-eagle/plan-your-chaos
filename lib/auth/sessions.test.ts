@@ -5,6 +5,7 @@ const dbMocks = vi.hoisted(() => ({
   select: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 const cookieMocks = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ const cookieMocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/db", () => ({ db: dbMocks }));
 vi.mock("./cookies", () => cookieMocks);
+vi.mock("./settings", () => ({ getAuthSettings: vi.fn() }));
 
 import {
   createSession,
@@ -27,14 +29,15 @@ import {
   revokeAllUserSessions,
   revokeSessionByToken,
 } from "./sessions";
-import { AUTH_LIMITS } from "./constants";
+import { AUTH_LIMITS, DEFAULT_AUTH_SETTINGS } from "./constants";
+import { getAuthSettings } from "./settings";
 
 // ── Mock chain helpers ─────────────────────────────────────────────────────
 
 /** select().from().innerJoin().where().limit() or select().from().where().limit() */
 function selectReturning(result: unknown[]) {
   const limit = vi.fn().mockResolvedValue(result);
-  const where = vi.fn(() => ({ limit }));
+  const where = vi.fn(() => ({ limit, for: () => ({ limit }) }));
   const innerJoin = vi.fn(() => ({ where, innerJoin }));
   return { from: vi.fn(() => ({ innerJoin, where })) };
 }
@@ -84,6 +87,8 @@ const insertedRow = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getAuthSettings).mockResolvedValue(DEFAULT_AUTH_SETTINGS);
+  dbMocks.transaction.mockImplementation(async (fn: (tx: typeof dbMocks) => Promise<unknown>) => fn(dbMocks));
   cookieMocks.setSessionCookie.mockResolvedValue(undefined);
   cookieMocks.clearSessionCookie.mockResolvedValue(undefined);
 });
@@ -110,17 +115,62 @@ describe("createSession", () => {
     );
   });
 
-  it("deletes the just-created session if setting the cookie fails", async () => {
+  it("uses the saved idle and absolute expiry for a newly issued session", async () => {
+    vi.mocked(getAuthSettings).mockResolvedValue({
+      ...DEFAULT_AUTH_SETTINGS,
+      idleSessionMinutes: 45,
+      absoluteSessionMinutes: 60,
+    });
+
+    await createSession(2, baseNow);
+
+    expect(dbMocks.insert.mock.results[0].value.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idleExpiresAt: new Date("2026-08-28T12:45:00.000Z"),
+        absoluteExpiresAt: new Date("2026-08-28T13:00:00.000Z"),
+      }),
+    );
+    expect(cookieMocks.setSessionCookie).toHaveBeenCalledWith(
+      expect.any(String),
+      new Date("2026-08-28T13:00:00.000Z"),
+    );
+  });
+
+  it("sets the cookie before committing the new session and its history", async () => {
+    dbMocks.transaction.mockImplementationOnce(async (fn: (tx: typeof dbMocks) => Promise<unknown>) => {
+      const result = await fn(dbMocks);
+      expect(cookieMocks.setSessionCookie).toHaveBeenCalledOnce();
+      return result;
+    });
+
+    await createSession(2, baseNow);
+
+    expect(dbMocks.transaction).toHaveBeenCalledOnce();
+  });
+
+  it("rejects session creation without recording a sign-in if setting the cookie fails", async () => {
     cookieMocks.setSessionCookie.mockRejectedValueOnce(new Error("header error"));
-    dbMocks.delete.mockReturnValue(deleteChain());
 
     await expect(createSession(2, baseNow)).rejects.toThrow("header error");
-    expect(dbMocks.delete).toHaveBeenCalled();
+    await expect(dbMocks.transaction.mock.results[0].value).rejects.toThrow("header error");
   });
 
   it("returns the user's name and current role in the session", async () => {
     const session = await createSession(2, baseNow);
     expect(session.user).toEqual(baseUser);
+  });
+
+  it("does not issue a session if credentials changed after sign-in verification", async () => {
+    dbMocks.select
+      .mockReturnValueOnce(selectReturning([baseUser]))
+      .mockReturnValueOnce(selectReturning([]));
+
+    await expect(createSession(2, baseNow, {
+      passwordHash: "previous-hash",
+      totpSecretEncrypted: "previous-encrypted-secret",
+    })).rejects.toThrow("Credentials changed during sign-in");
+    expect(dbMocks.insert).not.toHaveBeenCalled();
+    expect(cookieMocks.setSessionCookie).not.toHaveBeenCalled();
   });
 
   it("sets lastActiveAt and createdAt to now", async () => {
@@ -218,6 +268,33 @@ describe("findSessionByToken", () => {
     await findSessionByToken(token, after5Min);
     expect(dbMocks.update).toHaveBeenCalled();
     expect(updateValues.lastActiveAt).toEqual(after5Min);
+  });
+
+  it("extends activity using the new idle timeout without changing absolute expiry", async () => {
+    vi.mocked(getAuthSettings).mockResolvedValue({
+      ...DEFAULT_AUTH_SETTINGS,
+      idleSessionMinutes: 2,
+    });
+
+    dbMocks.select.mockReturnValue(selectReturning([baseSessionRow]));
+    dbMocks.update.mockReturnValue(updateChain());
+
+    const result = await findSessionByToken(token, new Date("2026-08-28T12:01:00Z"));
+
+    expect(result?.idleExpiresAt).toEqual(new Date("2026-08-28T12:03:00Z"));
+    expect(result?.absoluteExpiresAt).toEqual(baseSessionRow.absoluteExpiresAt);
+  });
+
+  it("can renew a short session before its old deadline after the idle timeout is raised", async () => {
+    dbMocks.select.mockReturnValue(selectReturning([{
+      ...baseSessionRow,
+      idleExpiresAt: new Date("2026-08-28T12:01:00Z"),
+    }]));
+    dbMocks.update.mockReturnValue(updateChain());
+
+    const result = await findSessionByToken(token, new Date("2026-08-28T12:00:45Z"));
+
+    expect(result?.idleExpiresAt).toEqual(new Date("2026-08-29T12:00:45Z"));
   });
 
   it("caps refreshed idle expiry at the absolute expiry", async () => {

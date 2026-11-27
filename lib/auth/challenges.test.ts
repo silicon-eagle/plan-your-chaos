@@ -20,6 +20,7 @@ const cookieMocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/db", () => ({ db: dbMocks }));
 vi.mock("./cookies", () => cookieMocks);
+vi.mock("./settings", () => ({ getAuthSettings: vi.fn() }));
 
 import {
   advanceChallenge,
@@ -30,6 +31,8 @@ import {
   storePendingTotpSecret,
 } from "./challenges";
 import { hashOpaqueToken } from "./tokens";
+import { DEFAULT_AUTH_SETTINGS } from "./constants";
+import { getAuthSettings } from "./settings";
 
 // ── Mock chain helpers ────────────────────────────────────────────────────
 
@@ -84,6 +87,7 @@ const validChallengeRow = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getAuthSettings).mockResolvedValue(DEFAULT_AUTH_SETTINGS);
   dbMocks.execute.mockResolvedValue(undefined);
   dbMocks.transaction.mockImplementation(async (fn: (tx: typeof dbMocks) => Promise<unknown>) => fn(dbMocks));
   cookieMocks.setChallengeCookie.mockResolvedValue(undefined);
@@ -124,6 +128,21 @@ describe("createChallenge", () => {
     expect(row.tokenHash).toHaveLength(64);
     expect(row.expiresAt).toEqual(expiresAt);
     expect(row.expiresAt.getTime() - baseNow.getTime()).toBe(tenMinutesMs);
+  });
+
+  it("uses the saved challenge lifetime for both the challenge and its cookie", async () => {
+    vi.mocked(getAuthSettings).mockResolvedValue({
+      ...DEFAULT_AUTH_SETTINGS,
+      challengeLifetimeMinutes: 4,
+    });
+    const deadline = new Date("2026-08-28T12:04:00Z");
+
+    await createChallenge(1, "set_password", baseNow);
+
+    expect(dbMocks.insert.mock.results[0].value.values).toHaveBeenCalledWith(
+      expect.objectContaining({ expiresAt: deadline }),
+    );
+    expect(cookieMocks.setChallengeCookie).toHaveBeenCalledWith(expect.any(String), deadline);
   });
 
   it("sets the challenge cookie with plaintext token matching the stored hash", async () => {

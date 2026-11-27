@@ -1,13 +1,23 @@
 import { requirePageSession } from "@/lib/auth/authorization";
+import { getAccountHistory } from "@/lib/auth/history";
+import { AccountHistory, getHistoryPageNumber } from "@/components/AccountHistory";
 import { UserAvatar } from "@/components/UserAvatar/UserAvatar";
+import styles from "./page.module.css";
+import { SecurityForms } from "./SecurityForms";
 
-export default async function UserPage() {
+type Props = {
+  searchParams: Promise<{ page?: string | string[] }>;
+};
+
+export default async function UserPage({ searchParams }: Props) {
   const session = await requirePageSession();
   const { user } = session;
+  const page = getHistoryPageNumber((await searchParams).page);
+  const history = await getAccountHistory(user.id, page);
 
   return (
     <main className="user-page">
-      <section className="pixel-border user-panel" aria-labelledby="user-heading">
+      <section className={`pixel-border user-panel ${styles.panel}`} aria-labelledby="user-heading">
         <h1 id="user-heading">Account</h1>
 
         <div className="user-list">
@@ -19,8 +29,10 @@ export default async function UserPage() {
 
         <section aria-labelledby="security-heading">
           <h2 id="security-heading">Security</h2>
-          <p>Password and TOTP required to sign in.</p>
+          <SecurityForms />
         </section>
+
+        <AccountHistory history={history} page={page} basePath="/user" />
       </section>
     </main>
   );

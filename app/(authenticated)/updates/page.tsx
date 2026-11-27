@@ -1,9 +1,9 @@
 import { UpdateList } from "@/components/UpdateList/UpdateList";
-import { requirePageSession } from "@/lib/auth/authorization";
 import styles from "../events/page.module.css";
+import { requireHouseholdPageSession } from "../household-session";
 
 export default async function UpdatesPage() {
-  await requirePageSession();
+  await requireHouseholdPageSession();
 
   return (
     <main className={styles.page}>

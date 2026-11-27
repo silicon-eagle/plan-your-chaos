@@ -3,9 +3,11 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sessions, users, userRoles } from "@/db/schema";
-import { AUTH_LIMITS } from "./constants";
+import { AUTH_LIMITS, MS_PER_MINUTE } from "./constants";
 import { clearSessionCookie, setSessionCookie } from "./cookies";
+import { assertCurrentCredentials, type LoginCredentials } from "./credentials-lock";
 import { UserNotFoundError } from "./errors";
+import { getAuthSettings } from "./settings";
 import { generateOpaqueToken, hashOpaqueToken } from "./tokens";
 import type { UserRole } from "./roles";
 
@@ -27,13 +29,15 @@ export type AuthenticatedSession = {
 export async function createSession(
   userId: number,
   now = new Date(),
+  expectedCredentials?: LoginCredentials,
 ): Promise<AuthenticatedSession> {
   const token = generateOpaqueToken();
   const tokenHash = hashOpaqueToken(token);
-  const idleExpiresAt = new Date(now.getTime() + AUTH_LIMITS.idleSessionMs);
+  const { idleSessionMinutes, absoluteSessionMinutes } = await getAuthSettings();
   const absoluteExpiresAt = new Date(
-    now.getTime() + AUTH_LIMITS.absoluteSessionMs,
+    now.getTime() + absoluteSessionMinutes * MS_PER_MINUTE,
   );
+  const idleExpiresAt = getIdleExpiry(now, idleSessionMinutes, absoluteExpiresAt);
 
   const [user] = await db
     .select({ id: users.id, name: users.name, role: userRoles.name })
@@ -46,23 +50,27 @@ export async function createSession(
     throw new UserNotFoundError(userId);
   }
 
-  const [session] = await db
-    .insert(sessions)
-    .values({
-      userId,
-      tokenHash,
-      lastActiveAt: now,
-      idleExpiresAt,
-      absoluteExpiresAt,
-    })
-    .returning();
-
+  let cookieSet = false;
+  let session: typeof sessions.$inferSelect;
   try {
-    await setSessionCookie(token, absoluteExpiresAt);
+    session = await db.transaction(async (tx) => {
+      if (expectedCredentials) {
+        await assertCurrentCredentials(tx, userId, expectedCredentials);
+      }
+      const [created] = await tx.insert(sessions).values({
+        userId,
+        tokenHash,
+        lastActiveAt: now,
+        idleExpiresAt,
+        absoluteExpiresAt,
+      }).returning();
+
+      await setSessionCookie(token, absoluteExpiresAt);
+      cookieSet = true;
+      return created;
+    });
   } catch (error) {
-    // Browser cookies are out-of-band with PostgreSQL and cannot join a
-    // database transaction; delete the orphaned row as a compensating action.
-    await db.delete(sessions).where(eq(sessions.id, session.id));
+    if (cookieSet) await clearSessionCookie();
     throw error;
   }
 
@@ -120,11 +128,16 @@ export async function findSessionByToken(
     return null;
   }
 
+  const { idleSessionMinutes } = await getAuthSettings();
+  const storedIdleWindow = row.idleExpiresAt.getTime() - row.lastActiveAt.getTime();
+  const activityInterval = Math.min(
+    AUTH_LIMITS.activityWriteIntervalMs,
+    idleSessionMinutes * MS_PER_MINUTE / 2,
+    storedIdleWindow / 2,
+  );
   const msSinceActive = now.getTime() - row.lastActiveAt.getTime();
-  if (msSinceActive >= AUTH_LIMITS.activityWriteIntervalMs) {
-    const newIdle = new Date(now.getTime() + AUTH_LIMITS.idleSessionMs);
-    const idleExpiresAt =
-      newIdle > row.absoluteExpiresAt ? row.absoluteExpiresAt : newIdle;
+  if (msSinceActive >= activityInterval) {
+    const idleExpiresAt = getIdleExpiry(now, idleSessionMinutes, row.absoluteExpiresAt);
 
     await db
       .update(sessions)
@@ -177,14 +190,17 @@ export async function refreshSession(
     return;
   }
 
-  const newIdle = new Date(now.getTime() + AUTH_LIMITS.idleSessionMs);
-  const idleExpiresAt =
-    newIdle > session.absoluteExpiresAt ? session.absoluteExpiresAt : newIdle;
+  const { idleSessionMinutes } = await getAuthSettings();
+  const idleExpiresAt = getIdleExpiry(now, idleSessionMinutes, session.absoluteExpiresAt);
 
   await db
     .update(sessions)
     .set({ lastActiveAt: now, idleExpiresAt })
     .where(eq(sessions.id, sessionId));
+}
+
+function getIdleExpiry(now: Date, minutes: number, absoluteDeadline: Date): Date {
+  return new Date(Math.min(now.getTime() + minutes * MS_PER_MINUTE, absoluteDeadline.getTime()));
 }
 
 export async function revokeSessionByToken(

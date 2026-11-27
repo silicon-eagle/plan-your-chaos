@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/authorization", () => ({
-  requirePageRole: mocks.requirePageSession,
+  requirePageSession: mocks.requirePageSession,
 }));
 vi.mock("@/db", () => ({
   db: { select: mocks.select },

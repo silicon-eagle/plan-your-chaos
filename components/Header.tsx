@@ -9,11 +9,16 @@ import { PixelButton } from "@/components/PixelButton/PixelButton";
 import { UserAvatar } from "@/components/UserAvatar/UserAvatar";
 import type { UserRole } from "@/lib/auth/roles";
 
-const navigationItems = [
+const householdNavigation = [
   { href: "/", label: "Home" },
   { href: "/calendar", label: "Calendar" },
   { href: "/events", label: "Events" },
   { href: "/updates", label: "Updates" },
+];
+
+const adminNavigation = [
+  { href: "/users", label: "Users" },
+  { href: "/settings", label: "Settings" },
 ];
 
 type HeaderProps = {
@@ -27,9 +32,8 @@ export function Header({
 }: HeaderProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const visibleNavigationItems = role === "Admin"
-    ? [...navigationItems, { href: "/admin", label: "Admin" }]
-    : navigationItems;
+  const isAdmin = role === "Admin";
+  const visibleNavigationItems = isAdmin ? adminNavigation : householdNavigation;
 
   useEffect(() => {
     if (!menuOpen) {
@@ -64,9 +68,23 @@ export function Header({
     );
   }
 
+  function renderAccountLink() {
+    return (
+      <Link
+        href="/user"
+        className="active-user-display"
+        aria-current={pathname === "/user" ? "page" : undefined}
+        onClick={() => setMenuOpen(false)}
+      >
+        <UserAvatar name={activeUserName} decorative />
+        <span>{activeUserName}</span>
+      </Link>
+    );
+  }
+
   return (
     <header className="site-header">
-      <Link className="site-title" href="/">
+      <Link className="site-title" href={isAdmin ? "/users" : "/"}>
         <picture>
           <source media="(max-width: 42rem)" srcSet="/images/logo.png" />
           <Image
@@ -82,13 +100,7 @@ export function Header({
 
       <div className="desktop-actions">
         {renderNavigation("desktop-navigation")}
-        <span className="active-user-display desktop-user">
-          <UserAvatar
-            name={activeUserName}
-            decorative
-          />
-          {activeUserName}
-        </span>
+        {renderAccountLink()}
         <form action={logoutAction}>
           <PixelButton type="submit" className="header-button">
             Logout
@@ -97,12 +109,7 @@ export function Header({
       </div>
 
       <div className="mobile-actions">
-        <span className="mobile-user-display">
-          <UserAvatar
-            name={activeUserName}
-            decorative
-          />
-        </span>
+        {renderAccountLink()}
 
         <button
           className="menu-button"

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/authorization";
 import { canEditEvents } from "@/lib/auth/roles";
 import { AuthenticatedShell } from "@/components/AuthenticatedShell";
@@ -20,6 +21,8 @@ export default async function Home({ searchParams }: HomeProps = {}) {
       </main>
     );
   }
+
+  if (session.user.role === "Admin") redirect("/users");
 
   const { date } = (await searchParams) ?? {};
   const requestedDate = typeof date === "string" ? parseDateKey(date) : null;

@@ -73,7 +73,7 @@ describe("admin account management", () => {
     const form = screen.getByRole("form", { name: "Create account" });
     fireEvent.submit(form);
     expect(await screen.findByText("one-time-secret")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage account" })).toHaveAttribute("href", "/admin/2");
+    expect(screen.getByRole("link", { name: "Manage account" })).toHaveAttribute("href", "/users/2");
     fireEvent.submit(form);
     await waitFor(() => expect(screen.queryByText("one-time-secret")).not.toBeInTheDocument());
   });
