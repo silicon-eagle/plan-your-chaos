@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
-import { icons } from "@/db/schema";
+import { eventAttendants, events, icons, users } from "@/db/schema";
 
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
@@ -67,7 +67,7 @@ describe("EventList", () => {
     )).toBe(true);
   });
 
-  it("excludes Admin from the attendant filter choices", async () => {
+  it("limits attendant filter choices to user accounts", async () => {
     mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "User" } });
     const where = vi.fn<(condition: SQL) => unknown>().mockReturnValue({
       orderBy: async () => [],
@@ -78,9 +78,41 @@ describe("EventList", () => {
     await EventList({ from: new Date("2026-07-01"), to: new Date("2026-08-01") });
     const queries = where.mock.calls.map(([condition]) => new PgDialect().sqlToQuery(condition));
     expect(queries).toContainEqual(expect.objectContaining({
-      sql: '"users"."role_id" <> $1',
-      params: [1],
+      sql: '"users"."role_id" = $1',
+      params: [2],
     }));
+  });
+
+  it("requests only user attendees for event cards", async () => {
+    mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "User" } });
+    const attendanceWhere = vi.fn<(condition: SQL) => unknown>().mockReturnValue({
+      orderBy: async () => [{ eventId: 12, id: 2, name: "Tim" }],
+    });
+    mocks.select.mockReturnValue({
+      from: (table: unknown) => {
+        if (table === events) {
+          return {
+            where: () => ({ orderBy: async () => [{
+              id: 12, title: "Dinner", startsAt: new Date("2026-07-24T18:00Z"),
+              endsAt: new Date("2026-07-24T19:00Z"), allDay: false, iconId: null,
+            }] }),
+          };
+        }
+        if (table === eventAttendants) {
+          return { innerJoin: () => ({ where: attendanceWhere }) };
+        }
+        if (table === users) {
+          return { where: () => ({ orderBy: async () => [{ id: 2, name: "Tim" }] }) };
+        }
+        throw new Error("Unexpected table");
+      },
+    });
+
+    render(await EventList({ from: new Date("2026-07-01"), to: new Date("2026-08-01") }));
+    expect(within(screen.getByRole("link", { name: /Dinner/ })).getByText("Tim")).toBeVisible();
+    const query = new PgDialect().sqlToQuery(attendanceWhere.mock.calls[0][0]);
+    expect(query.sql).toContain('"users"."role_id" =');
+    expect(query.params).toEqual([12, 2]);
   });
 
   it.each(["Reader", "User", "Admin"])("gates the create control for %s", async (role) => {

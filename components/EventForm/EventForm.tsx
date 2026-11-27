@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { EventIconPicker } from "@/components/EventIconPicker/EventIconPicker";
 import { PixelButton } from "@/components/PixelButton/PixelButton";
 import { UserAvatar } from "@/components/UserAvatar/UserAvatar";
@@ -122,6 +122,8 @@ export function EventForm({
     initialValues?.iconId ?? defaultIconId,
   );
   const [allDay, setAllDay] = useState(initialValues?.allDay ?? false);
+  const [showOtherAttendees, setShowOtherAttendees] = useState(false);
+  const otherAttendeesId = useId();
   const [startsAt, setStartsAt] = useState(
     initialValues?.startsAt ?? `${initialDate}T09:00`,
   );
@@ -131,7 +133,8 @@ export function EventForm({
   const selectedIcon =
     icons.find((icon) => icon.id === selectedIconId) ?? icons[0];
   const owners = users.filter((user) => user.roleId === USER_ROLE_IDS.User);
-  const attendants = users.filter((user) => user.roleId !== USER_ROLE_IDS.Admin);
+  const attendants = users.filter((user) => user.roleId === USER_ROLE_IDS.User);
+  const otherAttendees = users.filter((user) => user.roleId === USER_ROLE_IDS.Reader);
   const initialOwnerId = initialValues?.userId ?? activeUserId;
   const selectedOwnerExists = owners.some(({ id }) => id === initialOwnerId);
 
@@ -254,6 +257,38 @@ export function EventForm({
           ))}
         </div>
       </fieldset>
+
+      {otherAttendees.length > 0 && (
+        <div className={styles.otherAttendees}>
+          <PixelButton
+            type="button"
+            aria-expanded={showOtherAttendees}
+            aria-controls={otherAttendeesId}
+            onClick={() => setShowOtherAttendees(!showOtherAttendees)}
+          >
+            {showOtherAttendees ? "Hide other attendees" : "Show other attendees"}
+          </PixelButton>
+          <div id={otherAttendeesId} hidden={!showOtherAttendees}>
+            <fieldset className={styles.attendants}>
+              <legend className={styles.label}>Other attendees</legend>
+              <div className={styles.attendantList}>
+                {otherAttendees.map((user) => (
+                  <label className={styles.attendant} key={user.id}>
+                    <input
+                      type="checkbox"
+                      name="attendantIds"
+                      value={user.id}
+                      defaultChecked={initialValues?.attendantIds.includes(user.id) ?? false}
+                    />
+                    <UserAvatar name={user.name} decorative />
+                    <span>{user.name}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+        </div>
+      )}
 
       {state.error && (
         <p className={styles.error} role="alert">

@@ -41,6 +41,25 @@ describe("getEventsInRange", () => {
     expect(query.params).toEqual([12, 1]);
   });
 
+  it("can restrict list attendance to user accounts without changing the default API query", async () => {
+    mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "User" } });
+    const where = vi.fn<(condition: SQL) => unknown>().mockReturnValue({
+      orderBy: async () => [{ eventId: 12, id: 2, name: "Tim" }],
+    });
+    mocks.select
+      .mockReturnValueOnce({
+        from: () => ({
+          where: () => ({ orderBy: async () => [{ id: 12, iconId: null }] }),
+        }),
+      })
+      .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) });
+
+    await getEventsInRange(new Date("2026-07-01"), new Date("2026-08-01"), { usersOnly: true });
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
+    expect(query.sql).toContain('"users"."role_id" =');
+    expect(query.params).toEqual([12, 2]);
+  });
+
   it.each(["Reader", "User", "Admin"])("filters hidden events at the database for %s", async (role) => {
     mocks.requireSession.mockResolvedValue({ user: { id: 1, role } });
     const where = vi.fn<(condition: SQL | undefined) => unknown>()

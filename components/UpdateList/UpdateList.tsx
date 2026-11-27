@@ -5,6 +5,7 @@ export async function UpdateList() {
   const events = await getEventsInRange(
     new Date("0001-01-01T00:00:00.000Z"),
     new Date("9999-12-31T23:59:59.999Z"),
+    { usersOnly: true },
   );
   const items: UpdateListItem[] = events.map((event) => ({
     id: event.id,

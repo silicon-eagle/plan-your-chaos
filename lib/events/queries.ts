@@ -8,7 +8,11 @@ import { USER_ROLE_IDS } from "@/lib/auth/roles";
 import { withDatabaseLogging } from "@/lib/logging/logger";
 import { eventVisibility } from "./visibility";
 
-export async function getEventsInRange(from: Date, to: Date) {
+export async function getEventsInRange(
+  from: Date,
+  to: Date,
+  options: { usersOnly?: boolean } = {},
+) {
   const session = await requireSession();
 
   return withDatabaseLogging(
@@ -54,7 +58,9 @@ export async function getEventsInRange(from: Date, to: Date) {
                 eventAttendants.eventId,
                 matchingEvents.map(({ id }) => id),
               ),
-              ne(users.roleId, USER_ROLE_IDS.Admin),
+              options.usersOnly
+                ? eq(users.roleId, USER_ROLE_IDS.User)
+                : ne(users.roleId, USER_ROLE_IDS.Admin),
             ),
           )
           .orderBy(asc(users.name)),

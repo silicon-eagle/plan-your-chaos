@@ -1,4 +1,4 @@
-import { asc, ne } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/authorization";
@@ -44,7 +44,7 @@ export async function EventList({
   const session = await requireSession();
 
   const [events, householdUsers, eventIcons] = await Promise.all([
-    getEventsInRange(from, to),
+    getEventsInRange(from, to, { usersOnly: true }),
     showFilters
       ? db
           .select({
@@ -52,7 +52,7 @@ export async function EventList({
             name: users.name,
           })
           .from(users)
-          .where(ne(users.roleId, USER_ROLE_IDS.Admin))
+          .where(eq(users.roleId, USER_ROLE_IDS.User))
           .orderBy(asc(users.name))
       : Promise.resolve([]),
     showFilters && showIconFilter

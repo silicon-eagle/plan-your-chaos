@@ -62,6 +62,13 @@ describe("UpdateList", () => {
     expect(screen.queryByLabelText("Upcoming only")).not.toBeInTheDocument();
   });
 
+  it("requests only user attendees for update cards", async () => {
+    await UpdateList();
+    expect(mocks.getEventsInRange).toHaveBeenLastCalledWith(
+      expect.any(Date), expect.any(Date), { usersOnly: true },
+    );
+  });
+
   it("classifies equal timestamp values as new and different values as updated", async () => {
     render(await UpdateList());
 

@@ -11,6 +11,7 @@ import { canEditEvents, USER_ROLE_IDS } from "@/lib/auth/roles";
 import { eventVisibility } from "@/lib/events/visibility";
 import { daysDiff, getDateLabel } from "@/lib/calendar/utils";
 import { EventActions } from "./EventActions";
+import { OtherAttendees } from "./OtherAttendees";
 import styles from "../events.module.css";
 
 type EventPageProps = {
@@ -116,6 +117,7 @@ export default async function EventPage({ params }: EventPageProps) {
       .select({
         id: users.id,
         name: users.name,
+        roleId: users.roleId,
       })
       .from(eventAttendants)
       .innerJoin(users, eq(eventAttendants.userId, users.id))
@@ -127,6 +129,8 @@ export default async function EventPage({ params }: EventPageProps) {
     getPrevEvent(event.id, event.startsAt, session.user),
     getNextEvent(event.id, event.startsAt, session.user),
   ]);
+  const userAttendants = attendants.filter(({ roleId }) => roleId === USER_ROLE_IDS.User);
+  const otherAttendants = attendants.filter(({ roleId }) => roleId === USER_ROLE_IDS.Reader);
 
   return (
     <main className={styles.page}>
@@ -202,9 +206,9 @@ export default async function EventPage({ params }: EventPageProps) {
 
         <section aria-labelledby="attendants-heading">
           <h2 id="attendants-heading">Attendants</h2>
-          {attendants.length > 0 ? (
+          {userAttendants.length > 0 ? (
             <ul className={styles.attendantList}>
-              {attendants.map((attendant) => (
+              {userAttendants.map((attendant) => (
                 <li className={styles.attendant} key={attendant.id}>
                   <UserAvatar
                     name={attendant.name}
@@ -215,7 +219,20 @@ export default async function EventPage({ params }: EventPageProps) {
               ))}
             </ul>
           ) : (
-            <p>No attendants selected.</p>
+            <p>No user attendants selected.</p>
+          )}
+          {otherAttendants.length > 0 && (
+            <OtherAttendees>
+              <h3>Other attendees</h3>
+              <ul className={styles.attendantList}>
+                {otherAttendants.map((attendant) => (
+                  <li className={styles.attendant} key={attendant.id}>
+                    <UserAvatar name={attendant.name} decorative />
+                    <span>{attendant.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </OtherAttendees>
           )}
         </section>
 

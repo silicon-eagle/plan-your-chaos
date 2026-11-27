@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 vi.mock("server-only", () => ({}));
 
@@ -34,6 +34,42 @@ vi.mock("./actions", () => ({
 import EventPage from "./page";
 
 describe("EventPage", () => {
+  it("shows reader attendees only after expanding other attendees", async () => {
+    mocks.select.mockReset();
+    mocks.requirePageSession.mockResolvedValue({ user: { id: 2, role: "User" } });
+    const event = {
+      id: 12, title: "Dinner", startsAt: new Date("2026-07-24T18:00Z"),
+      endsAt: new Date("2026-07-24T19:00Z"), allDay: false, hidden: false,
+      notes: null, ownerName: "Tim", iconName: null, iconFileName: null,
+    };
+    mocks.select
+      .mockReturnValueOnce({
+        from: () => ({ innerJoin: () => ({ leftJoin: () => ({
+          where: () => ({ limit: async () => [event] }),
+        }) }) }),
+      })
+      .mockReturnValueOnce({
+        from: () => ({ innerJoin: () => ({
+          where: () => ({ orderBy: async () => [
+            { id: 2, name: "Tim", roleId: 2 },
+            { id: 3, name: "Visitor", roleId: 3 },
+          ] }),
+        }) }),
+      })
+      .mockReturnValue({
+        from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [] }) }) }),
+      });
+
+    render(await EventPage({ params: Promise.resolve({ id: "12" }) }));
+    expect(within(screen.getByRole("region", { name: "Attendants" })).getByText("Tim")).toBeVisible();
+    expect(screen.queryByText("Visitor")).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
+    expect(screen.getByRole("heading", { name: "Other attendees" })).toBeVisible();
+    expect(screen.getByText("Visitor")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Hide other attendees" }));
+    expect(screen.queryByText("Visitor")).not.toBeVisible();
+  });
+
   it.each([
     {
       startsAt: "2026-07-31T22:30Z", endsAt: "2026-08-03T19:00Z",
