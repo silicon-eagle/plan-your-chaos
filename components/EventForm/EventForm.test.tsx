@@ -90,9 +90,46 @@ describe("EventForm", () => {
       />,
     );
     expect(screen.getByRole("checkbox", { name: "Tim" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Visitor" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Visitor" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Admin" })).not.toBeInTheDocument();
     expect(new FormData(container.querySelector("form")!).getAll("attendantIds")).not.toContain("4");
+    fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
+    expect(screen.getByRole("checkbox", { name: "Visitor" })).toBeInTheDocument();
+  });
+
+  it("preserves reader selections while they are hidden or toggled", () => {
+    const { container } = render(
+      <EventForm
+        action={action}
+        initialDate="2026-07-24"
+        users={[
+          { id: 2, name: "Tim", roleId: 2 },
+          { id: 3, name: "Visitor", roleId: 3 },
+          { id: 5, name: "Guest", roleId: 3 },
+        ]}
+        activeUserId={2}
+        icons={icons}
+        defaultIconId={1}
+        initialValues={{
+          title: "Dinner", startsAt: "2026-07-24T18:00", endsAt: "2026-07-24T19:00",
+          allDay: false, hidden: false, userId: 2, notes: "",
+          attendantIds: [2, 3], iconId: 1,
+        }}
+      />,
+    );
+    const form = container.querySelector("form")!;
+    expect(screen.queryByRole("checkbox", { name: "Visitor" })).not.toBeInTheDocument();
+    expect(new FormData(form).getAll("attendantIds")).toEqual(["2", "3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
+    expect(screen.getByText("Other attendees")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Visitor" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Visitor" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Guest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide other attendees" }));
+    expect(new FormData(form).getAll("attendantIds")).toEqual(["2", "5"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
+    expect(screen.getByRole("checkbox", { name: "Guest" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Visitor" })).not.toBeChecked();
   });
 
   it("preserves the current owner and hidden flag when editing", () => {
