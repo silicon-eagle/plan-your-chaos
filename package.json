@@ -1,6 +1,6 @@
 {
   "name": "plan-your-chaos",
-  "version": "1.4.4",
+  "version": "1.5.0",
   "private": true,
   "packageManager": "pnpm@11.9.0",
   "scripts": {

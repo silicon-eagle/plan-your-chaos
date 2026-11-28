@@ -82,26 +82,34 @@ never merges or renames accounts.
 | Role | Access |
 | ---- | ------ |
 | Admin | Manage accounts; view all events, including hidden events, without event or attendance changes. |
-| User | Create and edit events, including hidden events. |
-| Reader | Read non-hidden events only; no event or attendance changes. |
+| User | Create and edit events, including hidden events; manage the shared address book. |
+| Reader | Read permitted, non-hidden events and edit their own contact card; no event or attendance changes. |
 
 Roles are fixed database rows, not editable labels. Session checks load the
 current database role, so changes apply on the next request without signing
 out. Only accounts with the **User** role can be selected as an event organiser.
 Owning an event never gives a Reader permission to edit it.
 
-User and Reader accounts can attend events; Admin accounts cannot. Admins are
-excluded from attendant choices, filters, and displayed attendance. Migration
-`0010_remove_admin_attendance.sql` removes existing Admin attendance links
-without deleting any events or accounts.
+On the Contacts page, household users can add a person with just a display
+name, then optionally add their current address, phone, and email. A contact
+does not need a login. To give them one, choose **Create Reader login** on
+their card. The contact's display name is independent of their sign-in name.
 
-The Admin page (`/admin`) lists users. Select a user to open their management
-page (`/admin/[id]`), showing password/authenticator setup status. Create users
-on `/admin/new`. These pages can create User/Reader accounts, rename them, change between those roles,
+Event forms distinguish household attendees from contact guests; event details
+show their names together. Adding someone to an event does not grant access
+to it or expose their contact details. Migration `0016_contacts_and_event_guests.sql`
+creates a linked contact for every existing Reader and moves their attendance
+to that contact without replacing their account.
+
+The Users page (`/users`) lists accounts for the Admin. Select a user to open
+their management page (`/users/[id]`), showing password/authenticator setup
+status. Create household users on `/users/new`; new Reader logins start from
+a contact instead. Admins can rename accounts, promote Readers to household Users,
 issue temporary passwords, reset authenticators, and delete accounts.
 Temporary passwords appear only in the action response and cannot be retrieved
 later. Deleting an account requires typing its current name and permanently
-deletes **all events it organises**, plus its attendance records.
+deletes **all events it organises**, plus its account-based attendance records.
+Deleting a Reader login keeps the contact and its guest attendance.
 
 Admin accounts cannot be created, promoted, demoted, renamed, or deleted through
 these forms. Resetting the signed-in Admin's password or authenticator signs

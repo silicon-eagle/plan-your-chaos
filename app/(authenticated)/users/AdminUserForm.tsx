@@ -9,42 +9,30 @@ import type { EventIcon as EventIconRecord } from "@/lib/events/icons";
 import { manageUserAction } from "./actions";
 import styles from "./admin.module.css";
 
-function RoleOptions() {
-  return (
-    <>
-      <option value="User">User</option>
-      <option value="Reader">Reader</option>
-    </>
-  );
-}
-
 export function AdminUserForm({
   user,
+  contactId,
+  contactLinked,
   currentUserId,
   icons = [],
 }: {
-  user?: ManagedUser;
   currentUserId: number;
   icons?: EventIconRecord[];
-}) {
+} & ({ user: ManagedUser; contactId?: never; contactLinked?: never } | { user?: never; contactId?: number; contactLinked?: boolean })) {
   const router = useRouter();
   const [state, action, pending] = useActionState(manageUserAction, {});
-  const [selectedRole, setSelectedRole] = useState(user?.role ?? "User");
+  const userId = user?.id;
+  const [promoting, setPromoting] = useState(false);
+  const editingReader = user?.role === "Reader" && !promoting;
   const [allIcons, setAllIcons] = useState(user?.readerAllIcons ?? true);
   const [selectedIconIds, setSelectedIconIds] = useState(
     user?.readerIconIds ?? [],
   );
-  const changingToReader =
-    user !== undefined &&
-    user.role !== "Reader" &&
-    selectedRole === "Reader";
-  const effectiveAllIcons = changingToReader || allIcons;
-
   useEffect(() => {
-    if (state.updatedUserId === user?.id) {
+    if (userId && state.updatedUserId === userId) {
       router.refresh();
     }
-  }, [router, state, user?.id]);
+  }, [router, state, userId]);
 
   function toggleIcon(iconId: number) {
     setSelectedIconIds((current) =>
@@ -66,10 +54,8 @@ export function AdminUserForm({
               {state.temporaryPassword}
             </output>
             <p>Share it privately, then discard your copy.</p>
-            {state.createdUserId && (
-              <PixelButton href={`/users/${state.createdUserId}`} className={styles.linkButton}>
-                Manage account
-              </PixelButton>
+            {state.createdUserId && !contactId && (
+              <PixelButton href={`/users/${state.createdUserId}`} className={styles.linkButton}>Manage account</PixelButton>
             )}
           </div>
         )}
@@ -80,21 +66,18 @@ export function AdminUserForm({
           <p>Your sessions have been invalidated. Save any temporary password above before signing in again.</p>
           <PixelButton href="/login" className={styles.linkButton}>Sign in again</PixelButton>
         </div>
+      ) : state.createdUserId ? null : contactLinked ? (
+        <p>This contact already has a login.</p>
       ) : !user ? (
         <form action={action} aria-label="Create account">
-          <input type="hidden" name="operation" value="create" />
+          <input type="hidden" name="operation" value={contactId ? "create-reader" : "create-user"} />
+          {contactId && <input type="hidden" name="contactId" value={contactId} />}
           <fieldset className={styles.fields} disabled={pending}>
             <label className={styles.field}>
-              Name
+              Sign-in name
               <input className={styles.input} name="name" required maxLength={80} autoComplete="off" />
             </label>
-            <label className={styles.field}>
-              Role
-              <select className={styles.input} name="role" defaultValue="User">
-                <RoleOptions />
-              </select>
-            </label>
-            <PixelButton type="submit">Create account</PixelButton>
+            <PixelButton type="submit">{contactId ? "Create Reader login" : "Create household user"}</PixelButton>
           </fieldset>
         </form>
       ) : (
@@ -111,28 +94,27 @@ export function AdminUserForm({
             <form action={action} aria-label={`Edit ${user.name}`}>
               <input type="hidden" name="operation" value="update" />
               <input type="hidden" name="userId" value={user.id} />
+              {user.role !== "Reader" && <input type="hidden" name="role" value={user.role} />}
+              <input type="hidden" name="readerAllIcons" value={!editingReader || allIcons ? "true" : "false"} />
               <fieldset className={styles.fields} disabled={pending}>
                 <label className={styles.field}>
                   Name
                   <input className={styles.input} name="name" defaultValue={user.name} required maxLength={80} autoComplete="off" />
                 </label>
-                <label className={styles.field}>
-                  Role
-                  <select
-                    className={styles.input}
-                    name="role"
-                    value={selectedRole}
-                    onChange={(event) => {
-                      const role = event.target.value;
-                      if (role === "User" || role === "Reader") {
-                        setSelectedRole(role);
-                      }
-                    }}
-                  >
-                    <RoleOptions />
-                  </select>
-                </label>
-                {selectedRole === "Reader" && (
+                {user.role === "Reader" ? (
+                  <label className={styles.field}>
+                    Role
+                    <select className={styles.input} name="role" value={promoting ? "User" : "Reader"}
+                      onChange={(event) => setPromoting(event.target.value === "User")}>
+                      <option value="Reader">Reader</option>
+                      <option value="User">User</option>
+                    </select>
+                  </label>
+                ) : <p>Household Users can create new Reader logins from Contacts.</p>}
+                {user.role === "Reader" && promoting && (
+                  <p>Guest attendance moves to this household account. The contact stays in the address book without a login.</p>
+                )}
+                {editingReader && (
                   <div
                     className={styles.readerVisibility}
                     role="group"
@@ -141,21 +123,10 @@ export function AdminUserForm({
                     <p className={styles.readerVisibilityHeading}>
                       Reader event visibility
                     </p>
-                    <input
-                      type="hidden"
-                      name="readerAllIcons"
-                      value={effectiveAllIcons ? "true" : "false"}
-                    />
-                    {changingToReader && (
-                      <p className={styles.warning}>
-                        Save as Reader before restricting icons.
-                      </p>
-                    )}
                     <label className={styles.allIcons}>
                       <input
                         type="checkbox"
-                        checked={effectiveAllIcons}
-                        disabled={changingToReader}
+                        checked={allIcons}
                         onChange={(event) => setAllIcons(event.target.checked)}
                       />
                       <span>All icons</span>
@@ -170,7 +141,7 @@ export function AdminUserForm({
                             value={icon.id}
                             aria-label={`${icon.name} icon permission`}
                             checked={selectedIconIds.includes(icon.id)}
-                            disabled={effectiveAllIcons}
+                            disabled={allIcons}
                             onChange={() => toggleIcon(icon.id)}
                           />
                           <EventIcon
@@ -211,7 +182,8 @@ export function AdminUserForm({
               <summary>Delete account</summary>
               <p id={`delete-warning-${user.id}`} className={styles.warning}>
                 This permanently deletes {user.name} and all events organised by {user.name},
-                as well as their attendance records. This cannot be undone.
+                as well as their account-based attendance records. This cannot be undone.
+                {user.role === "Reader" && " Their contact card and guest attendance are kept."}
               </p>
               <form action={action} aria-label={`Delete ${user.name}`}>
                 <input type="hidden" name="operation" value="delete" />

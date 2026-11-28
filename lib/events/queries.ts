@@ -1,8 +1,8 @@
 import "server-only";
 
-import { and, asc, eq, gt, inArray, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt } from "drizzle-orm";
 import { db } from "@/db";
-import { eventAttendants, events, icons, users } from "@/db/schema";
+import { contacts, eventAttendants, eventContacts, events, icons, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/authorization";
 import { USER_ROLE_IDS } from "@/lib/auth/roles";
 import { withDatabaseLogging } from "@/lib/logging/logger";
@@ -42,7 +42,8 @@ export async function getEventsInRange(
             .filter((iconId): iconId is number => typeof iconId === "number"),
         ),
       ];
-      const [attendanceRows, iconRows] = await Promise.all([
+      const eventIds = matchingEvents.map(({ id }) => id);
+      const [attendanceRows, iconRows, guestRows] = await Promise.all([
         db
           .select({
             eventId: eventAttendants.eventId,
@@ -54,13 +55,8 @@ export async function getEventsInRange(
           .innerJoin(users, eq(eventAttendants.userId, users.id))
           .where(
             and(
-              inArray(
-                eventAttendants.eventId,
-                matchingEvents.map(({ id }) => id),
-              ),
-              options.usersOnly
-                ? eq(users.roleId, USER_ROLE_IDS.User)
-                : ne(users.roleId, USER_ROLE_IDS.Admin),
+              inArray(eventAttendants.eventId, eventIds),
+              eq(users.roleId, USER_ROLE_IDS.User),
             ),
           )
           .orderBy(asc(users.name)),
@@ -74,11 +70,18 @@ export async function getEventsInRange(
               .from(icons)
               .where(inArray(icons.id, iconIds))
           : Promise.resolve([]),
+        options.usersOnly ? [] : db
+          .select({ eventId: eventContacts.eventId, name: contacts.name })
+          .from(eventContacts)
+          .innerJoin(contacts, eq(eventContacts.contactId, contacts.id))
+          .where(inArray(eventContacts.eventId, eventIds))
+          .orderBy(asc(contacts.name)),
       ]);
 
       return matchingEvents.map((event) => ({
         ...event,
         icon: iconRows.find(({ id }) => id === event.iconId) ?? null,
+        guests: guestRows.filter(({ eventId }) => eventId === event.id).map(({ name }) => ({ name })),
         attendants: attendanceRows
           .filter(({ eventId }) => eventId === event.id)
           .map(({ id, name, createdAt }) => ({

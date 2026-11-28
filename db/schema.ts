@@ -80,6 +80,16 @@ export const users = pgTable("users", {
   uniqueIndex("users_name_case_insensitive_unique").on(sql`lower(${table.name})`),
 ]);
 
+export const contacts = pgTable("contacts", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  address: text("address"),
+  phone: text("phone"),
+  email: text("email"),
+  userId: integer("user_id").unique().references(() => users.id, { onDelete: "set null" }),
+  iconId: integer("icon_id").notNull().references(() => icons.id),
+});
+
 export const icons = pgTable(
   "icons",
   {
@@ -147,6 +157,14 @@ export const eventAttendants = pgTable(
     index("event_attendants_user_id_idx").on(table.userId),
   ],
 );
+
+export const eventContacts = pgTable("event_contacts", {
+  eventId: integer("event_id").notNull().references(() => events.id, { onDelete: "cascade" }),
+  contactId: integer("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+}, (table) => [
+  primaryKey({ columns: [table.eventId, table.contactId] }),
+  index("event_contacts_contact_id_idx").on(table.contactId),
+]);
 
 export const sessions = pgTable(
   "sessions",
@@ -227,6 +245,7 @@ export const userRolesRelations = relations(userRoles, ({ many }) => ({
 }));
 
 export const usersRelations = relations(users, ({ many, one }) => ({
+  contact: one(contacts),
   role: one(userRoles, {
     fields: [users.roleId],
     references: [userRoles.id],
@@ -258,6 +277,7 @@ export const readerIconPermissionsRelations = relations(
 );
 
 export const eventsRelations = relations(events, ({ many, one }) => ({
+  guests: many(eventContacts),
   user: one(users, {
     fields: [events.userId],
     references: [users.id],
@@ -282,6 +302,16 @@ export const eventAttendantsRelations = relations(
     }),
   }),
 );
+
+export const contactsRelations = relations(contacts, ({ one, many }) => ({
+  user: one(users, { fields: [contacts.userId], references: [users.id] }),
+  attendances: many(eventContacts),
+}));
+
+export const eventContactsRelations = relations(eventContacts, ({ one }) => ({
+  event: one(events, { fields: [eventContacts.eventId], references: [events.id] }),
+  contact: one(contacts, { fields: [eventContacts.contactId], references: [contacts.id] }),
+}));
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
   user: one(users, {

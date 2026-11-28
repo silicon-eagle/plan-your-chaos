@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { parsePositiveInteger } from "@/app/api/events/validation";
 import { db } from "@/db";
@@ -7,6 +7,7 @@ import { withApiAuthentication } from "@/lib/auth/authorization";
 import { USER_ROLE_IDS } from "@/lib/auth/roles";
 import type { AuthenticatedSession } from "@/lib/auth/sessions";
 import { eventVisibility } from "@/lib/events/visibility";
+import { getEventGuestNames } from "@/lib/events/attendance";
 import {
   logger,
   withDatabaseLogging,
@@ -58,11 +59,12 @@ async function getAttendants(
     .innerJoin(users, eq(eventAttendants.userId, users.id))
     .where(and(
       eq(eventAttendants.eventId, eventId),
-      ne(users.roleId, USER_ROLE_IDS.Admin),
+      eq(users.roleId, USER_ROLE_IDS.User),
     ))
     .orderBy(asc(users.name));
 
-  return NextResponse.json({ attendants });
+  const guests = await getEventGuestNames(eventId);
+  return NextResponse.json({ attendants, guests });
 }
 
 async function addAttendant(
@@ -126,8 +128,8 @@ async function addAttendant(
     return errorResponse("User not found", 404);
   }
 
-  if (user.roleId === USER_ROLE_IDS.Admin) {
-    return errorResponse("Admin accounts cannot attend events");
+  if (user.roleId !== USER_ROLE_IDS.User) {
+    return errorResponse("userId must reference a household User");
   }
 
   const [attendance] = await withDatabaseLogging(

@@ -23,7 +23,7 @@ import {
   resetTotp,
   updateManagedUser,
 } from "./admin-service";
-import { icons, readerIconPermissions, users } from "@/db/schema";
+import { contacts, icons, readerIconPermissions, users } from "@/db/schema";
 
 const allIcons = { allIcons: true as const, iconIds: [] };
 
@@ -115,7 +115,7 @@ describe("managed accounts", () => {
     mocks.transaction.mockRejectedValue({
       cause: { code: "23505", constraint: "users_name_case_insensitive_unique" },
     });
-    await expect(createManagedUser("TIM", "Reader")).rejects.toThrow(
+    await expect(createManagedUser("TIM", 8)).rejects.toThrow(
       "A user with that name already exists",
     );
     await expect(updateManagedUser(2, "ADMIN", "Reader", allIcons)).rejects.toThrow(
@@ -124,39 +124,72 @@ describe("managed accounts", () => {
   });
 
   it("creates a Reader with a generated temporary password, never storing plaintext", async () => {
-    const result = await createManagedUser(" Alice ", "Reader");
+    const result = await createManagedUser(" Alice ", 8);
     expect(result.temporaryPassword).toMatch(/^[a-zA-Z0-9_-]{32}$/);
     expect(mocks.hashPassword).toHaveBeenCalledWith(result.temporaryPassword);
     expect(written).toEqual([{
       name: "Alice", roleId: 3, passwordHash: "hashed-temporary-password",
       mustSetPassword: true,
-    }]);
+    }, { userId: 3 }]);
+    const claim = new PgDialect().sqlToQuery(writeWhere.mock.calls[0][0]);
+    expect(claim.sql).toContain('"contacts"."id" = $1');
+    expect(claim.params).toEqual([8]);
+    expect(claim.sql).toContain('"contacts"."user_id" is null');
   });
 
-  it.each(["Admin", "unknown", ""])("cannot create a %s role", async (role) => {
-    await expect(createManagedUser("Alice", role)).rejects.toThrow(AdminValidationError);
+  it("aborts the transaction when a contact is missing or already claimed", async () => {
+    writeWhere.mockReturnValue({ returning: async () => [] });
+    await expect(createManagedUser("Alice", 8)).rejects.toThrow(AdminValidationError);
+    await expect(mocks.transaction.mock.results[0].value).rejects.toThrow(AdminValidationError);
+  });
+
+  it("creates a household User without claiming a contact", async () => {
+    const user = await createManagedUser(" Alice ", null);
+    expect(mocks.hashPassword).toHaveBeenCalledWith(user.temporaryPassword);
+    expect(written).toEqual([{ name: "Alice", roleId: 2, passwordHash: "hashed-temporary-password", mustSetPassword: true }]);
+  });
+
+  it.each([NaN, 0, -1, 1.5, 2 ** 53])("cannot create without a valid contact ID (%s)", async (id) => {
+    await expect(createManagedUser("Alice", id)).rejects.toThrow(AdminValidationError);
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
   it.each(["", "   ", "a".repeat(81)])("rejects invalid names", async (name) => {
-    await expect(createManagedUser(name, "User")).rejects.toThrow(AdminValidationError);
+    await expect(createManagedUser(name, 8)).rejects.toThrow(AdminValidationError);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
-  it("changes a non-admin name and role together under a row lock", async () => {
-    await updateManagedUser(2, "New name", "Reader", {
-      allIcons: false,
-      iconIds: [7],
-    });
+  it("renames a non-admin account under a row lock", async () => {
+    await updateManagedUser(2, "New name", "User", allIcons);
     expect(lock).toHaveBeenCalledWith("update");
     expect(written).toEqual([{
       name: "New name",
-      roleId: 3,
+      roleId: 2,
       readerAllIcons: true,
     }]);
     expect(mocks.update).toHaveBeenCalledWith(users);
     expect(mocks.delete).toHaveBeenCalledWith(readerIconPermissions);
     expect(mocks.insert).not.toHaveBeenCalledWith(readerIconPermissions);
+  });
+
+  it("directs a User to the contact flow instead of converting them to Reader", async () => {
+    await expect(updateManagedUser(2, "Tim", "Reader", allIcons)).rejects.toThrow(/contact/i);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("detaches the linked contact and moves its guest attendance to the promoted account", async () => {
+    target = { id: 2, name: "Tim", roleId: 3 };
+    writeWhere.mockReturnValueOnce({ returning: async () => [{ id: 9 }] });
+    await updateManagedUser(2, "Tim", "User", allIcons);
+    expect(mocks.update).toHaveBeenCalledWith(contacts);
+    const dialect = new PgDialect();
+    expect(dialect.sqlToQuery(writeWhere.mock.calls[0][0])).toMatchObject({ sql: '"contacts"."user_id" = $1', params: [2] });
+    expect(written).toEqual([{ userId: null }, { name: "Tim", roleId: 2, readerAllIcons: true }]);
+    const move = dialect.sqlToQuery(mocks.execute.mock.calls[0][0]);
+    expect(move.sql).toMatch(/delete from "event_contacts"[\s\S]+returning[\s\S]+insert into "event_attendants"[\s\S]+from moved[\s\S]+on conflict do nothing/i);
+    expect(move.params).toEqual([9, 2]);
+    expect(mocks.delete).toHaveBeenCalledWith(readerIconPermissions);
+    expect(mocks.delete).not.toHaveBeenCalledWith(users);
   });
 
   it("cannot promote a user to Admin", async () => {
@@ -209,12 +242,12 @@ describe("managed accounts", () => {
     mocks.transaction.mockRejectedValueOnce({
       cause: { code: "23505", constraint: "users_name_case_insensitive_unique" },
     });
-    await expect(createManagedUser("Tim", "Reader")).rejects.toThrow(
+    await expect(createManagedUser("Tim", 8)).rejects.toThrow(
       "A user with that name already exists",
     );
     const unavailable = new Error("Database unavailable");
     mocks.transaction.mockRejectedValueOnce(unavailable);
-    await expect(createManagedUser("Other", "User")).rejects.toBe(unavailable);
+    await expect(createManagedUser("Other", 8)).rejects.toBe(unavailable);
   });
 
   it("replaces icon grants for an existing restricted Reader", async () => {

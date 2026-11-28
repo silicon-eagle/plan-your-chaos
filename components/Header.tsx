@@ -14,6 +14,7 @@ const householdNavigation = [
   { href: "/calendar", label: "Calendar" },
   { href: "/events", label: "Events" },
   { href: "/updates", label: "Updates" },
+  { href: "/contacts", label: "Contacts" },
 ];
 
 const adminNavigation = [

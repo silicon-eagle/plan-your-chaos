@@ -1,11 +1,12 @@
 "use server";
 
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { eventAttendants, events, users } from "@/db/schema";
+import { eventAttendants, eventContacts, events } from "@/db/schema";
 import { requireRole } from "@/lib/auth/authorization";
-import { USER_ROLE_IDS } from "@/lib/auth/roles";
+import { insertAttendance, validAttendance } from "@/lib/events/attendance";
+import { revalidateEvent } from "@/lib/events/revalidate";
 import { parseEventFormData } from "@/lib/events/form-data";
 import { resolveEventIconId } from "@/lib/events/icons";
 import { isEventOwner } from "@/lib/events/owners";
@@ -40,6 +41,7 @@ export async function updateEvent(
     userId,
     notes,
     attendantIds,
+    contactIds,
     iconId: submittedIconId,
   } = parsed.data;
 
@@ -48,24 +50,9 @@ export async function updateEvent(
     return { error: "Select an organiser with the User role." };
   }
 
-  if (attendantIds.length > 0) {
-    const selectedUsers = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(
-        and(
-          inArray(users.id, attendantIds),
-          ne(users.roleId, USER_ROLE_IDS.Admin),
-        ),
-      );
-
-    if (selectedUsers.length !== attendantIds.length) {
-      logger.warn("event.update.rejected", {
-        eventId,
-        reason: "invalid_attendant",
-      });
-      return { error: "One or more selected attendants no longer exist or cannot attend events." };
-    }
+  if (!(await validAttendance(attendantIds, contactIds))) {
+    logger.warn("event.update.rejected", { eventId, reason: "invalid_attendant" });
+    return { error: "One or more selected attendants no longer exist or cannot attend events." };
   }
 
   const iconId = await resolveEventIconId(submittedIconId);
@@ -80,7 +67,7 @@ export async function updateEvent(
 
   const updatedEvent = await withDatabaseLogging(
     "event.update",
-    { eventId, iconId, attendantCount: attendantIds.length },
+    { eventId, iconId, attendantCount: attendantIds.length + contactIds.length },
     () =>
       db.transaction(async (transaction) => {
         const [event] = await transaction
@@ -107,14 +94,8 @@ export async function updateEvent(
           .delete(eventAttendants)
           .where(eq(eventAttendants.eventId, event.id));
 
-        if (attendantIds.length > 0) {
-          await transaction.insert(eventAttendants).values(
-            attendantIds.map((userId) => ({
-              eventId: event.id,
-              userId,
-            })),
-          );
-        }
+        await transaction.delete(eventContacts).where(eq(eventContacts.eventId, event.id));
+        await insertAttendance(transaction, event.id, attendantIds, contactIds);
 
         return event;
       }),
@@ -129,5 +110,6 @@ export async function updateEvent(
   }
 
   logger.info("event.updated", { eventId: updatedEvent.id });
+  revalidateEvent(updatedEvent.id);
   redirect(`/events/${updatedEvent.id}`);
 }

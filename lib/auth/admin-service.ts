@@ -2,6 +2,9 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
+  contacts,
+  eventAttendants,
+  eventContacts,
   icons,
   loginChallenges,
   readerIconPermissions,
@@ -173,17 +176,34 @@ export async function getManagedUser(userId: number): Promise<ManagedUser | unde
   };
 }
 
-export async function createManagedUser(name: string, role: string) {
+export async function getLoginContact(contactId: number) {
+  const [contact] = await db.select({ id: contacts.id, name: contacts.name, userId: contacts.userId })
+    .from(contacts)
+    .where(eq(contacts.id, contactId))
+    .limit(1);
+  return contact;
+}
+
+export async function createManagedUser(name: string, contactId: number | null) {
   const validName = validateName(name);
-  const roleId = editableRoleId(role);
+  if (contactId !== null && (!Number.isInteger(contactId) || contactId <= 0 || contactId > 2147483647)) {
+    throw new AdminValidationError("Choose an existing contact without a login.");
+  }
   const temporaryPassword = randomBytes(24).toString("base64url");
   return handleNameConflict(() => db.transaction(async (tx) => {
     const [user] = await tx.insert(users).values({
       name: validName,
-      roleId,
+      roleId: contactId === null ? USER_ROLE_IDS.User : USER_ROLE_IDS.Reader,
       passwordHash: await hashPassword(temporaryPassword),
       mustSetPassword: true,
     }).returning({ id: users.id, name: users.name });
+    if (contactId !== null) {
+      const [linked] = await tx.update(contacts)
+        .set({ userId: user.id })
+        .where(and(eq(contacts.id, contactId), isNull(contacts.userId)))
+        .returning({ id: contacts.id });
+      if (!linked) throw new AdminValidationError("This contact no longer exists or already has a login.");
+    }
     return { ...user, temporaryPassword };
   }));
 }
@@ -201,12 +221,13 @@ export async function updateManagedUser(
     const user = await lockUser(tx, userId);
     protectAdmin(user.roleId);
 
-    const changingToReader =
-      user.roleId !== USER_ROLE_IDS.Reader && roleId === USER_ROLE_IDS.Reader;
+    if (user.roleId === USER_ROLE_IDS.User && roleId === USER_ROLE_IDS.Reader) {
+      throw new AdminValidationError("Create Reader logins from an unlinked contact in Contacts.");
+    }
     let readerAllIcons = true;
     let iconIds: number[] = [];
 
-    if (roleId === USER_ROLE_IDS.Reader && !changingToReader) {
+    if (roleId === USER_ROLE_IDS.Reader) {
       readerAllIcons = readerIconScope.allIcons;
       if (!readerAllIcons) {
         iconIds = [...new Set(readerIconScope.iconIds)];
@@ -233,6 +254,21 @@ export async function updateManagedUser(
       );
     }
 
+    if (user.roleId === USER_ROLE_IDS.Reader && roleId === USER_ROLE_IDS.User) {
+      const [contact] = await tx.update(contacts).set({ userId: null })
+        .where(eq(contacts.userId, userId)).returning({ id: contacts.id });
+      if (contact) {
+        await tx.execute(sql`
+          with moved as (
+            delete from ${eventContacts} where ${eventContacts.contactId} = ${contact.id}
+            returning ${eventContacts.eventId}
+          )
+          insert into ${eventAttendants} (event_id, user_id)
+          select event_id, ${userId} from moved
+          on conflict do nothing
+        `);
+      }
+    }
     await tx.update(users).set({
       name: validName,
       roleId,

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { revalidatePath } from "next/cache";
+import { eventContacts } from "@/db/schema";
 
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
@@ -18,6 +20,7 @@ vi.mock("@/db", () => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { updateEvent } from "./actions";
 
@@ -96,6 +99,23 @@ describe("updateEvent", () => {
     expect(attendantValues).toHaveBeenCalledWith([
       { eventId: 12, userId: 2 },
     ]);
+    expect(transaction.delete).toHaveBeenCalledWith(eventContacts);
+    expect(revalidatePath).toHaveBeenCalledWith("/events/12");
     expect(mocks.redirect).toHaveBeenCalledWith("/events/12");
+  });
+
+  it("preserves existing attendance when a submitted contact no longer exists", async () => {
+    mocks.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => [{ id: 2 }] }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => [] }) });
+    const form = new FormData();
+    Object.entries({
+      title: "Dinner", startsAt: "2026-07-24T18:00", endsAt: "2026-07-24T19:00",
+      userId: "2", contactIds: "2",
+    }).forEach(([key, value]) => form.set(key, value));
+    const result = await updateEvent(12, { error: null }, form);
+    expect(result.error).toBeTruthy();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

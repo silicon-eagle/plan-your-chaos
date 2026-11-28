@@ -11,6 +11,25 @@ function form() {
 }
 
 describe("event ownership and visibility form data", () => {
+  it("deduplicates user and contact selections independently", () => {
+    const data = form();
+    data.append("attendantIds", "2");
+    data.append("contactIds", "2");
+    data.append("contactIds", "2");
+    expect(parseEventFormData(data)).toMatchObject({
+      data: { attendantIds: [2], contactIds: [2] },
+    });
+
+    data.append("contactIds", "-1");
+    expect(parseEventFormData(data)).toHaveProperty("error");
+  });
+
+  it.each(["contactIds", "attendantIds"])("rejects %s outside the database ID range", (field) => {
+    const data = form();
+    data.set(field, "2147483648");
+    expect(parseEventFormData(data)).toHaveProperty("error");
+  });
+
   it("normalizes all-day times before checking the event duration", () => {
     const data = form();
     data.set("allDay", "on");

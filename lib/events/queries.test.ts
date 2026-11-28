@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 describe("getEventsInRange", () => {
-  it("excludes Admin from the attendance returned for calendar events", async () => {
+  it("keeps contact names separate from household marker identities on calendar reads", async () => {
     mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "User" } });
     const where = vi.fn<(condition: SQL) => unknown>().mockReturnValue({
       orderBy: async () => [{ eventId: 12, id: 2, name: "Tim" }],
@@ -33,15 +33,19 @@ describe("getEventsInRange", () => {
           where: () => ({ orderBy: async () => [{ id: 12, iconId: null }] }),
         }),
       })
-      .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) });
+      .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) })
+      .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({
+        where: () => ({ orderBy: () => [{ eventId: 12, name: "Veerle" }] }),
+      }) }) });
     const result = await getEventsInRange(new Date("2026-07-01"), new Date("2026-08-01"));
     expect(result[0].attendants).toEqual([{ id: 2, name: "Tim", createdAt: undefined }]);
+    expect(result[0]).toMatchObject({ guests: [{ name: "Veerle" }] });
     const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
-    expect(query.sql).toContain('"users"."role_id" <>');
-    expect(query.params).toEqual([12, 1]);
+    expect(query.sql).toContain('"users"."role_id" =');
+    expect(query.params).toEqual([12, 2]);
   });
 
-  it("can restrict list attendance to user accounts without changing the default API query", async () => {
+  it("does not fetch guests for household list cards", async () => {
     mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "User" } });
     const where = vi.fn<(condition: SQL) => unknown>().mockReturnValue({
       orderBy: async () => [{ eventId: 12, id: 2, name: "Tim" }],
@@ -58,6 +62,7 @@ describe("getEventsInRange", () => {
     const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
     expect(query.sql).toContain('"users"."role_id" =');
     expect(query.params).toEqual([12, 2]);
+    expect(mocks.select).toHaveBeenCalledTimes(2);
   });
 
   it.each(["Reader", "User", "Admin"])("filters hidden events at the database for %s", async (role) => {

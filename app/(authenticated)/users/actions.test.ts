@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe("admin server actions", () => {
-  it.each(["create", "update", "issue-password", "reset-totp", "delete"])(
+  it.each(["create-user", "update", "issue-password", "reset-totp", "delete"])(
     "rechecks Admin authorization before %s",
     async (operation) => {
       const forbidden = new Error("Forbidden");
@@ -55,13 +55,30 @@ describe("admin server actions", () => {
     },
   );
 
+  it("rejects a caller without the contact-creation role before creating a Reader", async () => {
+    mocks.requireRole.mockRejectedValue(new Error("Forbidden"));
+    await expect(manageUserAction({}, form("create-reader", { contactId: "8" }))).rejects.toThrow("Forbidden");
+    expect(mocks.requireRole).toHaveBeenCalledWith(["User"]);
+    expect(mocks.createManagedUser).not.toHaveBeenCalled();
+  });
+
   it("returns a newly generated password only in the action response", async () => {
-    expect(await manageUserAction({}, form("create"))).toMatchObject({
+    expect(await manageUserAction({}, form("create-reader", { contactId: "8", role: "Admin" }))).toMatchObject({
       temporaryPassword: "temporary-secret",
       createdUserId: 2,
     });
-    expect(mocks.createManagedUser).toHaveBeenCalledWith("Alice", "Reader");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/users");
+
+    expect(mocks.createManagedUser).toHaveBeenCalledWith("Alice", 8);
+    expect(mocks.requireRole).toHaveBeenCalledWith(["User"]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/contacts");
+  });
+
+  it("uses the Admin-only household creation path regardless of submitted role or contact", async () => {
+    expect(await manageUserAction({}, form("create-user", { role: "Reader", contactId: "8" }))).toMatchObject({
+      temporaryPassword: "temporary-secret", createdUserId: 2,
+    });
+    expect(mocks.requireRole).toHaveBeenCalledWith(["Admin"]);
+    expect(mocks.createManagedUser).toHaveBeenCalledWith("Alice", null);
   });
 
   it("does not return a previous temporary password after another operation", async () => {

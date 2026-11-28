@@ -1,0 +1,122 @@
+.page {
+  padding-inline: clamp(1rem, 3vw, 2rem);
+}
+
+.panel,
+.form,
+.cardBody {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.panel {
+  width: min(100%, 44rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin: 0;
+  line-height: 0;
+  text-align: center;
+}
+
+.heading img {
+  width: min(100%, 318px);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.toolbar {
+  justify-self: end;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.panel > .actions {
+  justify-content: space-between;
+}
+
+.actions a,
+.actions button {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+}
+
+.card {
+  --event-accent: var(--yellow);
+  --icon-border: url("/images/border_yellow.png");
+  display: grid;
+  grid-template-columns: 4px auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(0.75rem, 2vw, 1.25rem);
+  min-height: 8rem;
+  border-bottom: 2px solid var(--primary);
+  padding-block: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.card h2 {
+  color: var(--yellow);
+  font-size: 1.25rem;
+}
+
+.card h2,
+.card dl,
+.card dd,
+.form p {
+  margin: 0;
+}
+
+.card dl {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.card dl:empty {
+  display: none;
+}
+
+.card dd {
+  white-space: pre-line;
+}
+
+.card dt,
+.form label {
+  color: var(--highlight);
+}
+
+.form label {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.form input,
+.form textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.75rem;
+  border: 4px solid var(--primary);
+  border-radius: 0;
+  background: var(--background);
+  color: var(--light-purple);
+  font: inherit;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form input:focus-visible,
+.form textarea:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
+}

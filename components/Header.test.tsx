@@ -29,7 +29,7 @@ describe("Header", () => {
   it.each(["User", "Reader"] as const)("preserves household destinations for %s on desktop and in the mobile menu", (role) => {
     render(<Header activeUserName="Tim" role={role} />);
     const navigation = screen.getByRole("navigation", { name: "Main navigation" });
-    const destinations = ["/", "/calendar", "/events", "/updates"];
+    const destinations = ["/", "/calendar", "/events", "/updates", "/contacts"];
     expect(within(navigation).getAllByRole("link").map((link) => link.getAttribute("href")))
       .toEqual(destinations);
     fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));

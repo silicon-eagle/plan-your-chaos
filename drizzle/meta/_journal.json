@@ -113,6 +113,20 @@
       "when": 1795777277221,
       "tag": "0015_account_security_and_session_details",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795872351869,
+      "tag": "0016_contacts_and_event_guests",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795879028651,
+      "tag": "0017_contact_icons",
+      "breakpoints": true
     }
   ]
 }
