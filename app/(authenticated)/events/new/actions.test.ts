@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@/lib/auth/authorization", () => ({
   requireRole: mocks.requireSession,
 }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { createEvent } from "./actions";
 
@@ -70,16 +72,21 @@ describe("createEvent", () => {
         from: vi.fn(() => ({ where })),
       })
       .mockReturnValueOnce({
+        from: () => ({ where: async () => [{ id: 2 }] }),
+      })
+      .mockReturnValueOnce({
         from: vi.fn().mockResolvedValue([{ id: 5 }, { id: 6 }]),
       });
 
     const returning = vi.fn().mockResolvedValue([{ id: 12 }]);
     const eventValues = vi.fn(() => ({ returning }));
     const attendantValues = vi.fn().mockResolvedValue(undefined);
+    const contactValues = vi.fn().mockResolvedValue(undefined);
     const insert = vi
       .fn()
       .mockReturnValueOnce({ values: eventValues })
-      .mockReturnValueOnce({ values: attendantValues });
+      .mockReturnValueOnce({ values: attendantValues })
+      .mockReturnValueOnce({ values: contactValues });
     mocks.transaction.mockImplementation(async (callback) =>
       callback({ insert }),
     );
@@ -94,6 +101,7 @@ describe("createEvent", () => {
     formData.set("iconId", "5");
     formData.append("attendantIds", "2");
     formData.append("attendantIds", "3");
+    formData.append("contactIds", "2");
 
     await createEvent(initialCreateEventState, formData);
 
@@ -111,5 +119,9 @@ describe("createEvent", () => {
       { eventId: 12, userId: 3 },
     ]);
     expect(mocks.redirect).toHaveBeenCalledWith("/events/12");
+    expect(contactValues).toHaveBeenCalledWith([{ eventId: 12, contactId: 2 }]);
+    const predicate = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
+    expect(predicate.sql).toContain('"users"."role_id" =');
+    expect(predicate.params).toEqual([2, 3, 2]);
   });
 });

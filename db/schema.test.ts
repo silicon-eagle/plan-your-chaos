@@ -4,6 +4,18 @@ import { SQL } from "drizzle-orm";
 import * as schema from "./schema";
 
 describe("role and event schema", () => {
+  it("preserves a guest's contact and attendance when their login is removed", () => {
+    expect(schema.contacts).toBeDefined();
+    const contact = getTableConfig(schema.contacts);
+    expect(contact.foreignKeys.find((key) => key.reference().foreignTable === schema.users)?.onDelete)
+      .toBe("set null");
+    expect(schema.contacts.userId.isUnique).toBe(true);
+    const guests = getTableConfig(schema.eventContacts);
+    expect(guests.primaryKeys[0].columns.map(({ name }) => name)).toEqual(["event_id", "contact_id"]);
+    expect(guests.foreignKeys.map((key) => key.reference().foreignTable))
+      .toEqual(expect.arrayContaining([schema.events, schema.contacts]));
+  });
+
   it("enforces unique usernames regardless of letter case", () => {
     const index = getTableConfig(schema.users).indexes.find(
       ({ config }) => config.name === "users_name_case_insensitive_unique",

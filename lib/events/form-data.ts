@@ -7,6 +7,7 @@ export type EventFormData = {
   userId: number;
   notes: string | null;
   attendantIds: number[];
+  contactIds: number[];
   iconId: FormDataEntryValue | null;
 };
 
@@ -17,6 +18,10 @@ type ParseEventFormDataResult =
 function getString(formData: FormData, name: string) {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+function validDatabaseId(id: number) {
+  return Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
 }
 
 export function parseEventFormData(
@@ -31,12 +36,14 @@ export function parseEventFormData(
   const attendantIds = formData
     .getAll("attendantIds")
     .map((value) => Number(value));
+  const contactIds = formData.getAll("contactIds").map(Number);
 
   if (
     !title ||
     Number.isNaN(startsAt.getTime()) ||
     Number.isNaN(endsAt.getTime()) ||
-    attendantIds.some((id) => !Number.isInteger(id) || id <= 0)
+    !attendantIds.every(validDatabaseId) ||
+    !contactIds.every(validDatabaseId)
   ) {
     return {
       error: "Title, start, end, and attendants must be valid.",
@@ -52,7 +59,7 @@ export function parseEventFormData(
     return { error: "The event must end after it starts." };
   }
 
-  if (!Number.isInteger(userId) || userId <= 0) {
+  if (!validDatabaseId(userId)) {
     return { error: "Select a valid organiser." };
   }
 
@@ -66,6 +73,7 @@ export function parseEventFormData(
       userId,
       notes,
       attendantIds: [...new Set(attendantIds)],
+      contactIds: [...new Set(contactIds)],
       iconId: formData.get("iconId"),
     },
   };

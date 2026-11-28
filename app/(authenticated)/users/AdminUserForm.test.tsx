@@ -28,11 +28,13 @@ beforeEach(() => {
 });
 
 describe("admin account management", () => {
-  it("offers only User/Reader creation choices on the creation form", () => {
-    render(<AdminUserForm currentUserId={1} />);
+  it("creates a Reader for this contact with a separate sign-in name", () => {
+    render(<AdminUserForm contactId={8} currentUserId={1} />);
     const create = screen.getByRole("form", { name: "Create account" });
-    expect(within(create).getAllByRole("option").map((option) => option.textContent))
-      .toEqual(["User", "Reader"]);
+    expect(within(create).getByRole("textbox", { name: "Sign-in name" })).toHaveValue("");
+    expect(within(create).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(new FormData(create as HTMLFormElement).get("contactId")).toBe("8");
+    expect(new FormData(create as HTMLFormElement).get("operation")).toBe("create-reader");
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
@@ -65,17 +67,18 @@ describe("admin account management", () => {
     expect(within(account).getByLabelText('Type "Tim" to confirm')).toBeRequired();
   });
 
-  it("shows a generated password once in the response and clears it on a later result", async () => {
+  it("keeps the generated password visible without offering another login for the same contact", async () => {
     mocks.manageUserAction
-      .mockResolvedValueOnce({ message: "Created.", temporaryPassword: "one-time-secret", createdUserId: 2 })
-      .mockResolvedValueOnce({ message: "Created another account." });
-    render(<AdminUserForm currentUserId={1} />);
+      .mockResolvedValueOnce({ message: "Created.", temporaryPassword: "one-time-secret", createdUserId: 2 });
+    const { rerender } = render(<AdminUserForm contactId={8} currentUserId={1} />);
     const form = screen.getByRole("form", { name: "Create account" });
     fireEvent.submit(form);
     expect(await screen.findByText("one-time-secret")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage account" })).toHaveAttribute("href", "/users/2");
-    fireEvent.submit(form);
-    await waitFor(() => expect(screen.queryByText("one-time-secret")).not.toBeInTheDocument());
+    rerender(<AdminUserForm contactId={8} contactLinked currentUserId={1} />);
+    expect(screen.getByText("one-time-secret")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Manage account" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it("keeps a self-reset password visible while disabling further management", async () => {
@@ -124,20 +127,26 @@ describe("admin account management", () => {
       .toBeDisabled();
   });
 
-  it("forces All icons on the first save when changing User to Reader", () => {
+  it("keeps a household account editable without offering conversion to a guest", () => {
     render(
       <AdminUserForm user={users[1]} currentUserId={1} icons={icons} />,
     );
 
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "Reader" },
-    });
+    const form = screen.getByRole("form", { name: "Edit Tim" }) as HTMLFormElement;
+    expect(within(form).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("Name")).toHaveValue("Tim");
+    expect(new FormData(form).get("readerAllIcons")).toBe("true");
+  });
 
-    expect(screen.getByText("Save as Reader before restricting icons."))
-      .toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "All icons" })).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "Music icon permission" }))
-      .toBeDisabled();
+  it("offers promotion of a Reader to household User without retaining icon restrictions", () => {
+    render(<AdminUserForm user={users[2]} currentUserId={1} icons={icons} />);
+    const form = screen.getByRole("form", { name: "Edit Visitor" }) as HTMLFormElement;
+    fireEvent.change(within(form).getByRole("combobox", { name: "Role" }), { target: { value: "User" } });
+    const data = new FormData(form);
+    expect(data.get("role")).toBe("User");
+    expect(data.get("readerAllIcons")).toBe("true");
+    expect(data.getAll("readerIconIds")).toEqual([]);
+    expect(within(form).getByText(/guest attendance/i)).toBeVisible();
   });
 
   it("submits selected icon ids from the image grid", () => {

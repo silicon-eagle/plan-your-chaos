@@ -102,6 +102,11 @@ describe("GET /api/events", () => {
         where: vi.fn().mockResolvedValue([icon]),
       })),
     });
+    database.select.mockReturnValueOnce({
+      from: () => ({ innerJoin: () => ({ where: () => ({
+        orderBy: () => [{ eventId: 1, name: "Guest" }],
+      }) }) }),
+    });
 
     const response = await GET(
       new Request(
@@ -117,6 +122,7 @@ describe("GET /api/events", () => {
           startsAt: event.startsAt.toISOString(),
           endsAt: event.endsAt.toISOString(),
           icon,
+          guests: [{ name: "Guest" }],
           attendants: [
             {
               id: attendant.id,

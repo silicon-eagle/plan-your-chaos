@@ -7,17 +7,20 @@ const mocks = vi.hoisted(() => ({
   getManagedUser: vi.fn(),
   getAccountHistory: vi.fn(),
   select: vi.fn(),
+  getLoginContact: vi.fn(),
 }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePageRole: mocks.requirePageRole }));
 vi.mock("@/lib/auth/admin-service", () => ({
   listManagedUsers: mocks.listManagedUsers,
   getManagedUser: mocks.getManagedUser,
+  getLoginContact: mocks.getLoginContact,
 }));
 vi.mock("@/lib/auth/history", () => ({ getAccountHistory: mocks.getAccountHistory }));
 vi.mock("@/db", () => ({ db: { select: mocks.select } }));
 vi.mock("./actions", () => ({ manageUserAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+  redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); },
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
@@ -63,7 +66,7 @@ describe("admin page", () => {
   it("lists account links without placing management forms on the index", async () => {
     render(await AdminPage());
     expect(screen.getByRole("link", { name: /Tim/ })).toHaveAttribute("href", "/users/2");
-    expect(screen.getByRole("link", { name: "Create user" })).toHaveAttribute("href", "/users/new");
+    expect(screen.getByRole("link", { name: "Create household user" })).toHaveAttribute("href", "/users/new");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
   });
@@ -140,22 +143,47 @@ describe("admin page", () => {
     expect(mocks.getAccountHistory).not.toHaveBeenCalled();
   });
 
-  it("keeps creation on its own protected page", async () => {
-    render(await NewAdminUserPage());
-    expect(mocks.requirePageRole).toHaveBeenCalledWith(["Admin"]);
+  it("offers login creation for the selected contact only", async () => {
+    mocks.requirePageRole.mockResolvedValue({ user: { id: 2, role: "User" } });
+    mocks.getLoginContact.mockResolvedValue({ id: 8, name: "Grandma", userId: null });
+    render(await NewAdminUserPage({ searchParams: Promise.resolve({ contactId: "8" }) }));
+    expect(mocks.requirePageRole).toHaveBeenCalledWith(["User"]);
+    expect(mocks.getLoginContact).toHaveBeenCalledWith(8);
+    expect(screen.getByRole("heading", { name: /Reader login for Grandma/ })).toBeVisible();
     expect(screen.getByRole("form", { name: "Create account" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to users" })).toHaveAttribute("href", "/users");
     expect(mocks.listManagedUsers).not.toHaveBeenCalled();
   });
 
-  it.each(["detail", "new"])("rejects non-Admins on the %s page", async (page) => {
+  it("offers Admins standalone creation of a household User only", async () => {
+    render(await NewAdminUserPage({ searchParams: Promise.resolve({}) }));
+    expect(mocks.requirePageRole).toHaveBeenCalledWith(["Admin"]);
+    const form = screen.getByRole("form", { name: "Create account" }) as HTMLFormElement;
+    expect(new FormData(form).get("operation")).toBe("create-user");
+    expect(within(form).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(mocks.getLoginContact).not.toHaveBeenCalled();
+  });
+
+  it("returns not-found for a missing contact", async () => {
+    mocks.getLoginContact.mockResolvedValue(undefined);
+    await expect(NewAdminUserPage({ searchParams: Promise.resolve({ contactId: "8" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("does not offer another login when revisiting a linked contact", async () => {
+    mocks.getLoginContact.mockResolvedValue({ id: 8, name: "Grandma", userId: 7 });
+    render(await NewAdminUserPage({ searchParams: Promise.resolve({ contactId: "8" }) }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.getByText(/already has a login/i)).toBeInTheDocument();
+  });
+
+  it.each(["detail", "new"])("rejects unauthorized visitors on the %s page", async (page) => {
     mocks.requirePageRole.mockRejectedValue(new Error("NEXT_REDIRECT"));
     await expect(page === "detail"
       ? AdminUserPage({
         params: Promise.resolve({ id: "2" }),
         searchParams: Promise.resolve({}),
       })
-      : NewAdminUserPage()).rejects.toThrow("NEXT_REDIRECT");
+      : NewAdminUserPage({ searchParams: Promise.resolve({ contactId: "8" }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(mocks.getLoginContact).not.toHaveBeenCalled();
     expect(mocks.getManagedUser).not.toHaveBeenCalled();
     expect(mocks.getAccountHistory).not.toHaveBeenCalled();
   });

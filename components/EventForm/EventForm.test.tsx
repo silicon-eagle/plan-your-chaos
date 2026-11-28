@@ -58,7 +58,7 @@ describe("EventForm", () => {
         defaultIconId={1}
         initialValues={{
           title: "Trip", startsAt: "2026-07-24T18:00", endsAt: "2026-07-27T19:00",
-          allDay: true, hidden: false, userId: 1, notes: "", attendantIds: [], iconId: 1,
+          allDay: true, hidden: false, userId: 1, notes: "", attendantIds: [], contactIds: [], iconId: 1,
         }}
       />,
     );
@@ -85,7 +85,7 @@ describe("EventForm", () => {
         initialValues={editing ? {
           title: "Dinner", startsAt: "2026-07-24T18:00", endsAt: "2026-07-24T19:00",
           allDay: false, hidden: false, userId: 2, notes: "",
-          attendantIds: [2, 3, 4], iconId: 1,
+          attendantIds: [2, 3, 4], contactIds: [], iconId: 1,
         } : undefined}
       />,
     );
@@ -93,43 +93,62 @@ describe("EventForm", () => {
     expect(screen.queryByRole("checkbox", { name: "Visitor" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Admin" })).not.toBeInTheDocument();
     expect(new FormData(container.querySelector("form")!).getAll("attendantIds")).not.toContain("4");
-    fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
-    expect(screen.getByRole("checkbox", { name: "Visitor" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show other attendees" })).not.toBeInTheDocument();
   });
 
-  it("preserves reader selections while they are hidden or toggled", () => {
+  it("submits saved and newly selected contacts independently of household IDs while collapsed", () => {
     const { container } = render(
       <EventForm
         action={action}
         initialDate="2026-07-24"
         users={[
           { id: 2, name: "Tim", roleId: 2 },
-          { id: 3, name: "Visitor", roleId: 3 },
-          { id: 5, name: "Guest", roleId: 3 },
         ]}
+        contacts={[{ id: 2, name: "Visitor" }, { id: 5, name: "Guest" }]}
         activeUserId={2}
         icons={icons}
         defaultIconId={1}
         initialValues={{
           title: "Dinner", startsAt: "2026-07-24T18:00", endsAt: "2026-07-24T19:00",
           allDay: false, hidden: false, userId: 2, notes: "",
-          attendantIds: [2, 3], iconId: 1,
+          attendantIds: [2], contactIds: [2], iconId: 1,
         }}
       />,
     );
     const form = container.querySelector("form")!;
     expect(screen.queryByRole("checkbox", { name: "Visitor" })).not.toBeInTheDocument();
-    expect(new FormData(form).getAll("attendantIds")).toEqual(["2", "3"]);
+    expect(new FormData(form).getAll("attendantIds")).toEqual(["2"]);
+    expect(new FormData(form).getAll("contactIds")).toEqual(["2"]);
     fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
     expect(screen.getByText("Other attendees")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Visitor" })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: "Visitor" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Guest" }));
     fireEvent.click(screen.getByRole("button", { name: "Hide other attendees" }));
-    expect(new FormData(form).getAll("attendantIds")).toEqual(["2", "5"]);
+    expect(new FormData(form).getAll("attendantIds")).toEqual(["2"]);
+    expect(new FormData(form).getAll("contactIds")).toEqual(["5"]);
     fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
     expect(screen.getByRole("checkbox", { name: "Guest" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Visitor" })).not.toBeChecked();
+  });
+
+  it("distinguishes only same-name contacts and links their cards without leaving the draft", () => {
+    const { container } = render(
+      <EventForm action={action} initialDate="2026-07-24" activeUserId={2}
+        users={[]} icons={icons} defaultIconId={1}
+        contacts={[{ id: 2, name: "Sam" }, { id: 3, name: "SAM" }, { id: 4, name: "Jo" }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show other attendees" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Sam.*contact #3/i }));
+    expect(new FormData(container.querySelector("form")!).getAll("contactIds")).toEqual(["3"]);
+    for (const id of [2, 3]) {
+      const link = screen.getByRole("link", { name: new RegExp(`contact #${id}`, "i") });
+      expect(link).toHaveAttribute("href", `/contacts/${id}`);
+      expect(link).toHaveAttribute("target", "_blank");
+    }
+    expect(screen.getByRole("checkbox", { name: "Jo" })).toBeVisible();
+    expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 
   it("preserves the current owner and hidden flag when editing", () => {
@@ -143,7 +162,7 @@ describe("EventForm", () => {
         defaultIconId={1}
         initialValues={{
           title: "Dinner", startsAt: "2026-07-24T18:00", endsAt: "2026-07-24T19:00",
-          allDay: false, hidden: true, userId: 2, notes: "", attendantIds: [], iconId: 1,
+          allDay: false, hidden: true, userId: 2, notes: "", attendantIds: [], contactIds: [], iconId: 1,
         }}
       />,
     );

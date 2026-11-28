@@ -2,10 +2,12 @@ import { asc, eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { EventForm } from "@/components/EventForm/EventForm";
 import { db } from "@/db";
-import { eventAttendants, events, icons, users } from "@/db/schema";
+import { eventAttendants, eventContacts, events, icons, users } from "@/db/schema";
 import { parsePositiveInteger } from "@/app/api/events/validation";
 import { formatDateKey } from "@/lib/calendar/utils";
 import { chooseRandomIcon } from "@/lib/events/icons";
+import { getContactOptions } from "@/lib/events/attendance";
+import { USER_ROLE_IDS } from "@/lib/auth/roles";
 import { requireHouseholdPageSession } from "../../../household-session";
 import { updateEvent } from "./actions";
 import styles from "../../events.module.css";
@@ -45,7 +47,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
     notFound();
   }
 
-  const [householdUsers, eventIcons, attendanceRows] = await Promise.all([
+  const [householdUsers, eventIcons, attendanceRows, contacts, guestRows] = await Promise.all([
     db
       .select({
         id: users.id,
@@ -53,6 +55,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         roleId: users.roleId,
       })
       .from(users)
+      .where(eq(users.roleId, USER_ROLE_IDS.User))
       .orderBy(asc(users.name)),
     db
       .select({
@@ -66,6 +69,9 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
       .select({ userId: eventAttendants.userId })
       .from(eventAttendants)
       .where(eq(eventAttendants.eventId, event.id)),
+    getContactOptions(),
+    db.select({ contactId: eventContacts.contactId }).from(eventContacts)
+      .where(eq(eventContacts.eventId, event.id)),
   ]);
   const defaultIconId =
     event.iconId ?? chooseRandomIcon(eventIcons).id;
@@ -82,6 +88,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
           action={updateEventAction}
           initialDate={formatDateKey(event.startsAt)}
           users={householdUsers}
+          contacts={contacts}
           activeUserId={event.userId}
           icons={eventIcons}
           defaultIconId={defaultIconId}
@@ -94,6 +101,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
             userId: event.userId,
             notes: event.notes ?? "",
             attendantIds: attendanceRows.map(({ userId }) => userId),
+            contactIds: guestRows.map(({ contactId }) => contactId),
             iconId: defaultIconId,
           }}
           submitLabel="Save event"

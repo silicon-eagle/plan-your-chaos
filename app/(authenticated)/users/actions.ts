@@ -25,15 +25,19 @@ export async function manageUserAction(
   _previous: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  const session = await requireRole(["Admin"]);
   const field = (name: string) => String(formData.get(name) ?? "");
   const operation = field("operation");
+  const session = await requireRole(operation === "create-reader" ? ["User"] : ["Admin"]);
 
   try {
     let result: AdminActionState;
-    if (operation === "create") {
-      const user = await createManagedUser(field("name"), field("role"));
-      result = {
+    if (operation === "create-reader" || operation === "create-user") {
+      const user = await createManagedUser(
+        field("name"), operation === "create-reader" ? Number(field("contactId")) : null,
+      );
+      revalidatePath("/users");
+      if (operation === "create-reader") revalidatePath("/contacts");
+      return {
         message: `${user.name} created. Share this temporary password through a trusted channel.`,
         temporaryPassword: user.temporaryPassword,
         createdUserId: user.id,
@@ -48,9 +52,11 @@ export async function manageUserAction(
           allIcons: field("readerAllIcons") === "true",
           iconIds: formData.getAll("readerIconIds").map(Number),
         });
+        if (field("role") === "User") revalidatePath("/contacts");
         result = { message: "Account updated.", updatedUserId: userId };
       } else if (operation === "delete") {
         await deleteManagedUser(userId, field("confirmation"));
+        revalidatePath("/contacts");
         revalidatePath(`/users/${userId}`);
         revalidatePath("/users");
         redirect("/users");

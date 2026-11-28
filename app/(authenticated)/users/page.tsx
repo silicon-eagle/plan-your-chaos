@@ -14,7 +14,7 @@ export default async function AdminPage() {
         <div className={styles.heading}>
           <h1 id="admin-heading">Users</h1>
           <PixelButton href="/users/new" className={styles.linkButton}>
-            Create user
+            Create household user
           </PixelButton>
         </div>
         <ul className={styles.userList}>

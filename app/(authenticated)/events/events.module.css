@@ -223,10 +223,15 @@ textarea.input {
   list-style: none;
 }
 
-.attendant {
+.attendant,
+.contactOption {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+.contactOption {
+  flex-wrap: wrap;
 }
 
 .otherAttendees {

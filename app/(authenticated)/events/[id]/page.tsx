@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, or } from "drizzle-orm";
 import { EventIcon } from "@/components/EventIcon/EventIcon";
 import { notFound } from "next/navigation";
 import { UserAvatar } from "@/components/UserAvatar/UserAvatar";
@@ -8,10 +8,10 @@ import { parsePositiveInteger } from "@/app/api/events/validation";
 import type { AuthenticatedSession } from "@/lib/auth/sessions";
 import { canEditEvents, USER_ROLE_IDS } from "@/lib/auth/roles";
 import { eventVisibility } from "@/lib/events/visibility";
+import { getEventGuestNames } from "@/lib/events/attendance";
 import { daysDiff, getDateLabel } from "@/lib/calendar/utils";
 import { requireHouseholdPageSession } from "../../household-session";
 import { EventActions } from "./EventActions";
-import { OtherAttendees } from "./OtherAttendees";
 import styles from "../events.module.css";
 
 type EventPageProps = {
@@ -111,25 +111,24 @@ export default async function EventPage({ params }: EventPageProps) {
     notFound();
   }
 
-  const [attendants, previousEventId, nextEventId] = await Promise.all([
+  const [household, guests, previousEventId, nextEventId] = await Promise.all([
     db
       .select({
         id: users.id,
         name: users.name,
-        roleId: users.roleId,
       })
       .from(eventAttendants)
       .innerJoin(users, eq(eventAttendants.userId, users.id))
       .where(and(
         eq(eventAttendants.eventId, event.id),
-        ne(users.roleId, USER_ROLE_IDS.Admin),
+        eq(users.roleId, USER_ROLE_IDS.User),
       ))
       .orderBy(asc(users.name)),
+    getEventGuestNames(event.id),
     getPrevEvent(event.id, event.startsAt, session.user),
     getNextEvent(event.id, event.startsAt, session.user),
   ]);
-  const userAttendants = attendants.filter(({ roleId }) => roleId === USER_ROLE_IDS.User);
-  const otherAttendants = attendants.filter(({ roleId }) => roleId === USER_ROLE_IDS.Reader);
+  const attendants = [...household, ...guests];
 
   return (
     <main className={styles.page}>
@@ -205,10 +204,10 @@ export default async function EventPage({ params }: EventPageProps) {
 
         <section aria-labelledby="attendants-heading">
           <h2 id="attendants-heading">Attendants</h2>
-          {userAttendants.length > 0 ? (
+          {attendants.length > 0 ? (
             <ul className={styles.attendantList}>
-              {userAttendants.map((attendant) => (
-                <li className={styles.attendant} key={attendant.id}>
+              {attendants.map((attendant, index) => (
+                <li className={styles.attendant} key={`${attendant.name}-${index}`}>
                   <UserAvatar
                     name={attendant.name}
                     decorative
@@ -218,20 +217,7 @@ export default async function EventPage({ params }: EventPageProps) {
               ))}
             </ul>
           ) : (
-            <p>No user attendants selected.</p>
-          )}
-          {otherAttendants.length > 0 && (
-            <OtherAttendees>
-              <h3>Other attendees</h3>
-              <ul className={styles.attendantList}>
-                {otherAttendants.map((attendant) => (
-                  <li className={styles.attendant} key={attendant.id}>
-                    <UserAvatar name={attendant.name} decorative />
-                    <span>{attendant.name}</span>
-                  </li>
-                ))}
-              </ul>
-            </OtherAttendees>
+            <p>No attendants selected.</p>
           )}
         </section>
 

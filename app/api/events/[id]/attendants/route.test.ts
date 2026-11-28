@@ -99,6 +99,11 @@ describe("GET /api/events/:id/attendants", () => {
     database.select.mockReturnValueOnce({
       from: vi.fn(() => ({ innerJoin })),
     });
+    database.select.mockReturnValueOnce({
+      from: () => ({ innerJoin: () => ({ where: () => ({
+        orderBy: async () => [{ name: "Guest" }],
+      }) }) }),
+    });
 
     const response = await GET(
       new Request("http://localhost/api/events/1/attendants"),
@@ -106,10 +111,11 @@ describe("GET /api/events/:id/attendants", () => {
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ attendants });
+    await expect(response.json()).resolves.toEqual({ attendants, guests: [{ name: "Guest" }] });
+    expect(Object.keys(database.select.mock.calls[2][0])).toEqual(["name"]);
     const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]!);
-    expect(query.sql).toContain('"users"."role_id" <>');
-    expect(query.params).toEqual([1, 1]);
+    expect(query.sql).toContain('"users"."role_id" =');
+    expect(query.params).toEqual([1, 2]);
   });
 });
 
@@ -134,11 +140,11 @@ describe("POST /api/events/:id/attendants", () => {
     expect(database.select).not.toHaveBeenCalled();
   });
 
-  it("rejects adding an Admin account, even when requested by a User", async () => {
+  it.each([1, 3])("rejects non-household attendee role ID %s, even when requested by a User", async (roleId) => {
     authMocks.getSession.mockResolvedValue(baseSession);
     database.select
       .mockReturnValueOnce(mockLookup([{ id: 1 }]))
-      .mockReturnValueOnce(mockLookup([{ id: 4, name: "Admin", roleId: 1 }]));
+      .mockReturnValueOnce(mockLookup([{ id: 4, name: "Not household", roleId }]));
     const response = await POST(
       new Request("http://localhost/api/events/1/attendants", {
         method: "POST",
@@ -148,17 +154,14 @@ describe("POST /api/events/:id/attendants", () => {
       { params: Promise.resolve({ id: "1" }) },
     );
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({
-      error: "Admin accounts cannot attend events",
-    });
     expect(database.insert).not.toHaveBeenCalled();
   });
 
-  it.each([2, 3])("allows an existing account with role ID %s to attend", async (roleId) => {
+  it("allows an existing household account to attend", async () => {
     authMocks.getSession.mockResolvedValue(baseSession);
     database.select
       .mockReturnValueOnce(mockLookup([{ id: 1 }]))
-      .mockReturnValueOnce(mockLookup([{ id: 2, name: "Eve", roleId }]));
+      .mockReturnValueOnce(mockLookup([{ id: 2, name: "Eve", roleId: 2 }]));
 
     const returning = vi
       .fn()
@@ -187,7 +190,7 @@ describe("POST /api/events/:id/attendants", () => {
     authMocks.getSession.mockResolvedValue(baseSession);
     database.select
       .mockReturnValueOnce(mockLookup([{ id: 1 }]))
-      .mockReturnValueOnce(mockLookup([{ id: 2, name: "Eve" }]));
+      .mockReturnValueOnce(mockLookup([{ id: 2, name: "Eve", roleId: 2 }]));
 
     const returning = vi.fn().mockResolvedValue([]);
     const onConflictDoNothing = vi.fn(() => ({ returning }));

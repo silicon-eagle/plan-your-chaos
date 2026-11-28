@@ -72,14 +72,14 @@ describe.each(["Reader", "Admin"])("%s permissions across event entry points", (
 });
 
 describe("attendant eligibility", () => {
-  it.each(["create", "edit"])("rejects Admin attendance in the %s action before writing", async (operation) => {
+  it.each(["create", "edit"])("rejects non-household user attendance in the %s action before writing", async (operation) => {
     mocks.findSessionByToken.mockResolvedValue({
       user: { id: 2, name: "Tim", role: "User" },
     });
     const where = vi.fn<(condition: SQL) => Promise<unknown[]>>(async (condition) => {
       const query = new PgDialect().sqlToQuery(condition);
-      expect(query.sql).toContain('"users"."role_id" <>');
-      expect(query.params).toEqual([4, 1]);
+      expect(query.sql).toContain('"users"."role_id" =');
+      expect(query.params).toEqual([4, 2]);
       return [];
     });
     mocks.select

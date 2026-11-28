@@ -18,6 +18,7 @@ type EventFormValues = {
   userId: number;
   notes: string;
   attendantIds: number[];
+  contactIds: number[];
   iconId: number;
 };
 
@@ -32,6 +33,7 @@ type EventFormProps = {
     name: string;
     roleId: number;
   }[];
+  contacts?: { id: number; name: string }[];
   activeUserId: number;
   icons: EventIconData[];
   defaultIconId: number;
@@ -108,6 +110,7 @@ export function EventForm({
   action,
   initialDate,
   users,
+  contacts = [],
   activeUserId,
   icons,
   defaultIconId,
@@ -134,9 +137,13 @@ export function EventForm({
     icons.find((icon) => icon.id === selectedIconId) ?? icons[0];
   const owners = users.filter((user) => user.roleId === USER_ROLE_IDS.User);
   const attendants = users.filter((user) => user.roleId === USER_ROLE_IDS.User);
-  const otherAttendees = users.filter((user) => user.roleId === USER_ROLE_IDS.Reader);
   const initialOwnerId = initialValues?.userId ?? activeUserId;
   const selectedOwnerExists = owners.some(({ id }) => id === initialOwnerId);
+  const contactNameCounts = new Map<string, number>();
+  for (const contact of contacts) {
+    const name = contact.name.toLowerCase();
+    contactNameCounts.set(name, (contactNameCounts.get(name) ?? 0) + 1);
+  }
 
   if (!selectedIcon) {
     throw new Error("No event icons are available");
@@ -258,7 +265,7 @@ export function EventForm({
         </div>
       </fieldset>
 
-      {otherAttendees.length > 0 && (
+      {contacts.length > 0 && (
         <div className={styles.otherAttendees}>
           <PixelButton
             type="button"
@@ -272,18 +279,31 @@ export function EventForm({
             <fieldset className={styles.attendants}>
               <legend className={styles.label}>Other attendees</legend>
               <div className={styles.attendantList}>
-                {otherAttendees.map((user) => (
-                  <label className={styles.attendant} key={user.id}>
-                    <input
-                      type="checkbox"
-                      name="attendantIds"
-                      value={user.id}
-                      defaultChecked={initialValues?.attendantIds.includes(user.id) ?? false}
-                    />
-                    <UserAvatar name={user.name} decorative />
-                    <span>{user.name}</span>
-                  </label>
-                ))}
+                {contacts.map((contact) => {
+                  const duplicate = (contactNameCounts.get(contact.name.toLowerCase()) ?? 0) > 1;
+                  return (
+                    <div className={styles.contactOption} key={contact.id}>
+                      <label className={styles.attendant}>
+                        <input
+                          type="checkbox"
+                          name="contactIds"
+                          value={contact.id}
+                          aria-label={duplicate ? `${contact.name}, contact #${contact.id}` : undefined}
+                          defaultChecked={initialValues?.contactIds.includes(contact.id) ?? false}
+                        />
+                        <UserAvatar name={contact.name} decorative />
+                        <span>{contact.name}</span>
+                      </label>
+                      {duplicate && (
+                        <a href={`/contacts/${contact.id}`} target="_blank" rel="noopener noreferrer"
+                          aria-label={`View contact #${contact.id} (opens in a new tab)`}
+                        >
+                          Contact #{contact.id} ↗
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </fieldset>
           </div>
