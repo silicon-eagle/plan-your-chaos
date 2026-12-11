@@ -49,7 +49,7 @@ describe.each(["Reader", "Admin"])("%s permissions across event entry points", (
     });
     const context = { params: Promise.resolve({ id: "1", userId: "3" }) };
     const results = await Promise.all([
-      createEvent(request("POST")),
+      createEvent(request("POST"), { params: Promise.resolve({}) }),
       updateEvent(request("PATCH"), context),
       deleteEvent(request("DELETE"), context),
       addAttendant(request("POST"), context),

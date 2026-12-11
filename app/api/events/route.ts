@@ -14,14 +14,18 @@ import {
 } from "@/lib/logging/logger";
 import { parseDate } from "./validation";
 
+type EventsRouteContext = { params: Promise<Record<string, never>> };
+
 function errorResponse(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
 async function getEvents(
   request: Request,
+  context: EventsRouteContext,
   session: AuthenticatedSession,
 ) {
+  void context;
   const searchParams = new URL(request.url).searchParams;
   const from = parseDate(searchParams.get("from"));
   const to = parseDate(searchParams.get("to"));
@@ -45,8 +49,10 @@ async function getEvents(
 
 async function createEvent(
   request: Request,
+  context: EventsRouteContext,
   session: AuthenticatedSession,
 ) {
+  void context;
   let body: unknown;
 
   try {
