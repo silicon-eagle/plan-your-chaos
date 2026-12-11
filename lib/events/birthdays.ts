@@ -3,7 +3,8 @@ import "server-only";
 import { and, eq, isNotNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { contacts, icons } from "@/db/schema";
-import { addDays, formatDateKey, parseDateKey } from "@/lib/calendar/utils";
+import { addDays, formatDateKey } from "@/lib/calendar/utils";
+import { birthdayInCalendarYear } from "@/lib/calendar/birthday";
 import { validContactId } from "@/lib/contacts/data";
 import type { EventIcon } from "./icons";
 import { readerCanSeeIcon, type EventViewer } from "./visibility";
@@ -26,18 +27,17 @@ function visibleBirthdayContacts(viewer: EventViewer, contactId?: number) {
 }
 
 function birthdayInYear(contact: BirthdayContact, year: number) {
-  if (!contact.birthday || year < Number(contact.birthday.slice(0, 4)) || year > 9999) return null;
-
-  const monthDay = contact.birthday.slice(5);
-  const yearKey = String(year).padStart(4, "0");
-  const actualDay = parseDateKey(`${yearKey}-${monthDay}`);
-  const startsAt = actualDay ?? parseDateKey(`${yearKey}-02-28`)!;
+  if (!contact.birthday) return null;
+  const startsAt = birthdayInCalendarYear(contact.birthday, year);
+  if (!startsAt) return null;
+  const birthdayDate = formatDateKey(startsAt);
   const quarter = year % 4 || 4;
   return {
-    id: `birthday-${contact.id}-${yearKey}` as const,
-    birthdayDate: formatDateKey(startsAt),
+    id: `birthday-${contact.id}-${birthdayDate.slice(0, 4)}` as const,
+    birthdayDate,
     title: `${contact.name}'s birthday`,
-    note: actualDay ? null : `${quarter}/4 birthday: February skipped the 29th, but nobody skips cake.`,
+    note: birthdayDate.slice(5) === contact.birthday.slice(5) ? null
+      : `${quarter}/4 birthday: February skipped the 29th, but nobody skips cake.`,
     startsAt,
     endsAt: addDays(startsAt, 1),
     allDay: true,

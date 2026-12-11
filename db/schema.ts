@@ -90,6 +90,7 @@ export const contacts = pgTable("contacts", {
   userId: integer("user_id").unique().references(() => users.id, { onDelete: "set null" }),
   iconId: integer("icon_id").notNull().references(() => icons.id),
   birthday: date("birthday"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const icons = pgTable(
