@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { events, readerIconPermissions, users } from "@/db/schema";
 import type { UserRole } from "@/lib/auth/roles";
 
@@ -9,24 +9,24 @@ export type EventViewer = {
   role: UserRole;
 };
 
-export function eventVisibility(viewer: EventViewer) {
-  if (viewer.role !== "Reader") return undefined;
-
-  return and(
-    eq(events.hidden, false),
-    sql<boolean>`exists (
+export function readerCanSeeIcon(readerId: number, iconId: SQLWrapper) {
+  return sql<boolean>`exists (
       select 1
       from ${users}
-      where ${users.id} = ${viewer.id}
+      where ${users.id} = ${readerId}
         and (
           ${users.readerAllIcons} = true
           or exists (
             select 1
             from ${readerIconPermissions}
-            where ${readerIconPermissions.userId} = ${viewer.id}
-              and ${readerIconPermissions.iconId} = ${events.iconId}
+            where ${readerIconPermissions.userId} = ${readerId}
+              and ${readerIconPermissions.iconId} = ${iconId}
           )
         )
-    )`,
-  );
+    )`;
+}
+
+export function eventVisibility(viewer: EventViewer) {
+  if (viewer.role !== "Reader") return undefined;
+  return and(eq(events.hidden, false), readerCanSeeIcon(viewer.id, events.iconId));
 }

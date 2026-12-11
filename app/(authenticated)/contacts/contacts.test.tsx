@@ -58,12 +58,13 @@ describe("contacts directory", () => {
   it("orders the household directory alphabetically and offers a login only for unlinked cards", async () => {
     // pg-proxy returns row arrays in the schema's column order.
     mocks.query.mockResolvedValue({ rows: [
-      [10, "Alice", "10 Elm", null, "alice@example.org", null, 7, "cat"],
-      [11, "Beth", null, null, null, 8, 7, "cat"],
+      [10, "Alice", "10 Elm", null, "alice@example.org", null, 7, "2000-02-29", "cat"],
+      [11, "Beth", null, null, null, 8, 7, null, "cat"],
     ] });
     render(await ContactsPage());
     expect(mocks.query.mock.calls[0][0]).toMatch(/order by lower\("contacts"\."name"\)/i);
     expect(screen.getByText("10 Elm")).toBeInTheDocument();
+    expect(screen.getByText("2000-02-29")).toBeVisible();
     expect(screen.getByRole("link", { name: "Create Reader login" }))
       .toHaveAttribute("href", "/users/new?contactId=10");
     expect(screen.getByRole("link", { name: "Create contact" })).toHaveAttribute("href", "/contacts/new");
@@ -94,14 +95,14 @@ describe("contacts directory", () => {
     mocks.query.mockResolvedValue({ rows: [[44]] });
     await expect(saveContact(44, {}, form())).rejects.toMatchObject({ digest: expect.stringContaining("/contacts;") });
     const [sql, params] = mocks.query.mock.calls[0];
-    expect(sql).toMatch(/^update "contacts" set .*"icon_id" = \$5 where /);
-    expect(params).toEqual(["Alice", null, "+1 234", null, 7, 44, 8]);
+    expect(sql).toMatch(/^update "contacts" set .*"birthday" = \$6 where /);
+    expect(params).toEqual(["Alice", null, "+1 234", null, 7, null, 44, 8]);
     expect(mocks.query).toHaveBeenCalledOnce();
   });
 
   it("loads the linked Reader's saved values into labeled fields, without an editable login field", async () => {
     mocks.session.mockResolvedValue({ user: { id: 8, role: "Reader" } });
-    mocks.query.mockResolvedValueOnce({ rows: [[44, "Beth", "10 Elm", "123", null, 8, 7]] })
+    mocks.query.mockResolvedValueOnce({ rows: [[44, "Beth", "10 Elm", "123", null, 8, 7, "2000-02-29"]] })
       .mockResolvedValueOnce({ rows: [[7, "Cat", "cat"]] });
     render(await editPage("44"));
     expect(screen.getByRole("img", { name: "Cat icon" })).toBeVisible();
@@ -109,6 +110,7 @@ describe("contacts directory", () => {
     expect(screen.getByLabelText("Phone")).toHaveValue("123");
     expect(screen.getByLabelText("Address")).toHaveValue("10 Elm");
     expect(screen.getByLabelText("Email")).toHaveValue("");
+    expect(screen.getByLabelText("Birthday")).toHaveValue("2000-02-29");
     expect(screen.queryByRole("textbox", { name: /login/i })).not.toBeInTheDocument();
   });
 
@@ -140,8 +142,14 @@ describe("contacts directory", () => {
     invalidEmail.set("email", "not-an-email");
     await expect(saveContact(null, {}, invalidEmail)).resolves.toMatchObject({ error: expect.stringMatching(/email/i) });
     expect(mocks.query).not.toHaveBeenCalled();
-    await expect(saveContact(null, {}, form())).rejects.toMatchObject({ digest: expect.stringContaining("/contacts;") });
+    const data = form();
+    data.set("birthday", "2001-02-29");
+    await expect(saveContact(null, {}, data)).resolves.toEqual({ error: "Enter a valid birthday." });
+    expect(mocks.query).not.toHaveBeenCalled();
+    data.set("birthday", "2000-02-29");
+    await expect(saveContact(null, {}, data)).rejects.toMatchObject({ digest: expect.stringContaining("/contacts;") });
     expect(mocks.query.mock.calls[0][0]).toMatch(/^insert into "contacts"/);
+    expect(mocks.query.mock.calls[0][1]).toContain("2000-02-29");
     expect(mocks.query.mock.calls[0][1]).not.toContain("777");
     expect(mocks.revalidate).toHaveBeenCalledWith("/contacts");
   });

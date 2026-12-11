@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth/authorization";
 import { canEditEvents, USER_ROLE_IDS } from "@/lib/auth/roles";
 import { getVisibleIconOptions } from "@/lib/events/icon-options";
 import { getEventsInRange } from "@/lib/events/queries";
+import { getBirthdays } from "@/lib/events/birthdays";
 import {
   EventListClient,
   type EventListItem,
@@ -20,6 +21,7 @@ type EventListProps = {
   compact?: boolean;
   showHeader?: boolean;
   fillHeight?: boolean;
+  nextBirthdayOnly?: boolean;
 };
 
 export async function EventList({
@@ -32,6 +34,7 @@ export async function EventList({
   compact = false,
   showHeader = false,
   fillHeight = false,
+  nextBirthdayOnly = false,
 }: EventListProps) {
   if (
     Number.isNaN(from.getTime()) ||
@@ -42,9 +45,11 @@ export async function EventList({
   }
 
   const session = await requireSession();
+  const now = new Date();
 
-  const [events, householdUsers, eventIcons] = await Promise.all([
+  const [storedEvents, birthdays, householdUsers, eventIcons] = await Promise.all([
     getEventsInRange(from, to, { usersOnly: true }),
+    getBirthdays(session.user, nextBirthdayOnly ? now : from, nextBirthdayOnly ? undefined : to),
     showFilters
       ? db
           .select({
@@ -59,6 +64,7 @@ export async function EventList({
       ? getVisibleIconOptions(session.user)
       : Promise.resolve([]),
   ]);
+  const events = [...storedEvents, ...birthdays].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
   const items: EventListItem[] = events.map((event) => ({
     id: event.id,
     title: event.title,
@@ -66,6 +72,7 @@ export async function EventList({
     endsAt: event.endsAt.toISOString(),
     allDay: event.allDay,
     icon: event.icon,
+    ...("birthdayDate" in event && { birthdayDate: event.birthdayDate, note: event.note }),
     attendants: event.attendants.map(({ id, name }) => ({
       id,
       name,
@@ -84,7 +91,7 @@ export async function EventList({
       compact={compact}
       showHeader={showHeader}
       fillHeight={fillHeight}
-      currentTime={new Date().toISOString()}
+      currentTime={now.toISOString()}
     />
   );
 }

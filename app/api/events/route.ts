@@ -5,6 +5,7 @@ import { withApiAuthentication } from "@/lib/auth/authorization";
 import type { AuthenticatedSession } from "@/lib/auth/sessions";
 import { resolveEventIconId } from "@/lib/events/icons";
 import { getEventsInRange } from "@/lib/events/queries";
+import { getBirthdays } from "@/lib/events/birthdays";
 import { isEventOwner } from "@/lib/events/owners";
 import {
   logger,
@@ -19,9 +20,8 @@ function errorResponse(message: string, status = 400) {
 
 async function getEvents(
   request: Request,
-  _session: AuthenticatedSession,
+  session: AuthenticatedSession,
 ) {
-  void _session;
   const searchParams = new URL(request.url).searchParams;
   const from = parseDate(searchParams.get("from"));
   const to = parseDate(searchParams.get("to"));
@@ -34,7 +34,13 @@ async function getEvents(
     return errorResponse("from must be before to");
   }
 
-  return NextResponse.json({ events: await getEventsInRange(from, to) });
+  const [storedEvents, birthdays] = await Promise.all([
+    getEventsInRange(from, to),
+    searchParams.get("birthdays") === "true" && session.user.role !== "Admin"
+      ? getBirthdays(session.user, from, to)
+      : [],
+  ]);
+  return NextResponse.json({ events: [...storedEvents, ...birthdays] });
 }
 
 async function createEvent(

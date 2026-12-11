@@ -7,7 +7,7 @@ import { ForbiddenError } from "@/lib/auth/authorization";
 import type { UserRole } from "@/lib/auth/roles";
 
 export type Contact = typeof contacts.$inferSelect;
-export type ContactDetails = Pick<Contact, "name" | "address" | "phone" | "email" | "iconId">;
+export type ContactDetails = Pick<Contact, "name" | "address" | "phone" | "email" | "iconId" | "birthday">;
 type Actor = { id: number; role: UserRole };
 
 export function validContactId(id: number) {

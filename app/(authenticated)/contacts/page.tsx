@@ -36,6 +36,7 @@ export default async function ContactsPage() {
                   {contact.address && <div><dt>Address</dt><dd>{contact.address}</dd></div>}
                   {contact.phone && <div><dt>Phone</dt><dd>{contact.phone}</dd></div>}
                   {contact.email && <div><dt>Email</dt><dd>{contact.email}</dd></div>}
+                  {contact.birthday && <div><dt>Birthday</dt><dd><time dateTime={contact.birthday}>{contact.birthday}</time></dd></div>}
                 </dl>
                 <div className={styles.actions}>
                   <PixelButton href={`/contacts/${contact.id}`} aria-label={`Edit contact: ${contact.name}`}>

@@ -1,9 +1,9 @@
 import "server-only";
 
-import { asc, sql } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { db } from "@/db";
-import { icons, readerIconPermissions, users } from "@/db/schema";
-import type { EventViewer } from "./visibility";
+import { icons } from "@/db/schema";
+import { readerCanSeeIcon, type EventViewer } from "./visibility";
 
 export type EventIconOption = {
   id: number;
@@ -27,19 +27,6 @@ export async function getVisibleIconOptions(
   }
 
   return query
-    .where(sql<boolean>`exists (
-      select 1
-      from ${users}
-      where ${users.id} = ${viewer.id}
-        and (
-          ${users.readerAllIcons} = true
-          or exists (
-            select 1
-            from ${readerIconPermissions}
-            where ${readerIconPermissions.userId} = ${viewer.id}
-              and ${readerIconPermissions.iconId} = ${icons.id}
-          )
-        )
-    )`)
+    .where(readerCanSeeIcon(viewer.id, icons.id))
     .orderBy(asc(icons.name));
 }

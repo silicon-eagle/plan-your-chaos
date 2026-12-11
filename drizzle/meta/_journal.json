@@ -127,6 +127,20 @@
       "when": 1795879028651,
       "tag": "0017_contact_icons",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797003222967,
+      "tag": "0018_contact_birthdays",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797006888490,
+      "tag": "0019_household_birthday_contacts",
+      "breakpoints": true
     }
   ]
 }

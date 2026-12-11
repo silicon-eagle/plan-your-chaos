@@ -4,6 +4,7 @@ import { USER_ROLE_IDS, type UserRole } from "../lib/auth/roles";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   pgTable,
@@ -88,6 +89,7 @@ export const contacts = pgTable("contacts", {
   email: text("email"),
   userId: integer("user_id").unique().references(() => users.id, { onDelete: "set null" }),
   iconId: integer("icon_id").notNull().references(() => icons.id),
+  birthday: date("birthday"),
 });
 
 export const icons = pgTable(

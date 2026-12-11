@@ -33,6 +33,15 @@ const events: EventListItem[] = [
 ];
 
 describe("EventListClient", () => {
+  it("lights the candles only on an ongoing birthday, not an ordinary event with the cake icon", () => {
+    const cake = { id: 22, name: "Birthday Cake", fileName: "birthday-cake" };
+    const birthday = { ...events[0], id: "birthday-7-2026" as const, birthdayDate: "2026-07-24", icon: cake };
+    render(<EventListClient events={[birthday, { ...events[0], icon: cake }]} users={[]}
+      currentTime="2026-07-24T18:30:00Z" />);
+    expect(screen.getAllByRole("img", { name: "Birthday cake with lit candles" })).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "Birthday Cake icon" })).toBeVisible();
+  });
+
   it("borders only ongoing events and removes their left stripe", () => {
     render(
       <EventListClient events={events} users={[]} currentTime="2026-07-24T18:30:00Z" />,

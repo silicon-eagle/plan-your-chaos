@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, lt, or } from "drizzle-orm";
 import { EventIcon } from "@/components/EventIcon/EventIcon";
+import { PixelButton } from "@/components/PixelButton/PixelButton";
 import { notFound } from "next/navigation";
 import { UserAvatar } from "@/components/UserAvatar/UserAvatar";
 import { db } from "@/db";
@@ -8,6 +9,7 @@ import { parsePositiveInteger } from "@/app/api/events/validation";
 import type { AuthenticatedSession } from "@/lib/auth/sessions";
 import { canEditEvents, USER_ROLE_IDS } from "@/lib/auth/roles";
 import { eventVisibility } from "@/lib/events/visibility";
+import { getBirthdayDetail } from "@/lib/events/birthdays";
 import { getEventGuestNames } from "@/lib/events/attendance";
 import { daysDiff, getDateLabel } from "@/lib/calendar/utils";
 import { requireHouseholdPageSession } from "../../household-session";
@@ -82,6 +84,24 @@ async function getPrevEvent(
 export default async function EventPage({ params }: EventPageProps) {
   const session = await requireHouseholdPageSession();
   const { id } = await params;
+  if (id.startsWith("birthday-")) {
+    const event = await getBirthdayDetail(session.user, id);
+    if (!event) notFound();
+
+    return (
+      <main className={styles.page}>
+        <article className={`pixel-border ${styles.panel}`} aria-labelledby="event-heading">
+          <div className={styles.eventHeading}>
+            <EventIcon className={styles.eventIcon} fileName={event.icon.fileName} />
+            <h1 id="event-heading">{event.title}</h1>
+          </div>
+          <p><time dateTime={event.birthdayDate}>{getDateLabel(event.startsAt)}</time> | All day</p>
+          {event.note && <p>{event.note}</p>}
+          <PixelButton href={`/day/${event.birthdayDate}`}>Back to day</PixelButton>
+        </article>
+      </main>
+    );
+  }
   const eventId = parsePositiveInteger(id);
 
   if (!eventId) {

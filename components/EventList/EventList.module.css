@@ -182,6 +182,24 @@
   font-size: 14px;
 }
 
+.eventDetails .birthdayNote {
+  white-space: normal;
+}
+
+.birthdayCake {
+  background: url("/icons/birthday-cake_sprite_sheet.png") left center / 400% 100% no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .birthdayCake {
+    animation: candles 800ms steps(4, jump-none) infinite;
+  }
+}
+
+@keyframes candles {
+  to { background-position: right center; }
+}
+
 .eventDetails > span {
   color: var(--primary);
   font-size: 14px;

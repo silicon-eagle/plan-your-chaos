@@ -7,8 +7,10 @@ import { eventAttendants, events, icons, users } from "@/db/schema";
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
   select: vi.fn(),
+  birthdays: vi.fn(),
 }));
 
+vi.mock("@/lib/events/birthdays", () => ({ getBirthdays: mocks.birthdays }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/authorization", () => ({
   requireSession: mocks.requireSession,
@@ -20,9 +22,25 @@ import { EventList } from "./EventList";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.birthdays.mockResolvedValue([]);
 });
 
 describe("EventList", () => {
+  it("shows a derived birthday even when there are no stored events", async () => {
+    mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "Reader" } });
+    mocks.select.mockReturnValue({ from: () => ({ where: () => ({ orderBy: async () => [] }) }) });
+    const from = new Date(2028, 1, 29);
+    const to = new Date(2028, 2, 1);
+    mocks.birthdays.mockResolvedValue([{
+      id: "birthday-7-2028", birthdayDate: "2028-02-29", title: "Alice's birthday",
+      startsAt: from, endsAt: to, allDay: true, attendants: [],
+      icon: { id: 4, name: "Birthday Cake", fileName: "birthday-cake" },
+    }]);
+    render(await EventList({ from, to, showFilters: false }));
+    expect(mocks.birthdays).toHaveBeenCalledWith({ id: 2, role: "Reader" }, from, to);
+    expect(screen.getByRole("link", { name: /Alice's birthday/ })).toHaveAttribute("href", "/events/birthday-7-2028");
+  });
+
   it("loads every registered icon for the enabled filter, even with no matching events", async () => {
     mocks.requireSession.mockResolvedValue({ user: { id: 2, role: "User" } });
     mocks.select.mockReturnValue({

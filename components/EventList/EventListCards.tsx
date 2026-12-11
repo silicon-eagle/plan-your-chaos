@@ -6,7 +6,9 @@ import { daysDiff } from "@/lib/calendar/utils";
 import styles from "./EventList.module.css";
 
 export type EventListItem = {
-  id: number;
+  id: number | `birthday-${number}-${string}`;
+  birthdayDate?: string;
+  note?: string | null;
   title: string;
   startsAt: string;
   endsAt: string;
@@ -96,7 +98,7 @@ export function EventListCards({ events, now, updates }: EventListCardsProps) {
             const endsAt = new Date(event.endsAt);
             const status = getEventStatus(event, now);
             const isActive = status === "Ongoing";
-            const update = updates?.[event.id];
+            const update = typeof event.id === "number" ? updates?.[event.id] : undefined;
 
             return (
               <li
@@ -112,7 +114,9 @@ export function EventListCards({ events, now, updates }: EventListCardsProps) {
                     <span className={styles.stripe} aria-hidden="true" />
                   )}
                   <span className={styles.iconFrame}>
-                    {event.icon && (
+                    {event.birthdayDate && isActive ? (
+                      <span role="img" aria-label="Birthday cake with lit candles" className={`${styles.icon} ${styles.birthdayCake}`} />
+                    ) : event.icon && (
                       <EventIcon
                         className={styles.icon}
                         fileName={event.icon.fileName}
@@ -124,12 +128,13 @@ export function EventListCards({ events, now, updates }: EventListCardsProps) {
                   <span className={styles.eventDetails}>
                     <time dateTime={event.startsAt}>
                       {formatEventDate(startsAt).toUpperCase()}
-                      {daysDiff(startsAt, endsAt) !== 0 &&
+                      {!event.birthdayDate && daysDiff(startsAt, endsAt) !== 0 &&
                         ` - ${formatEventDate(endsAt).toUpperCase()}`}
                       {" | "}{status}
                     </time>
                     <strong>{event.title}</strong>
                     <span>{getTimeLabel(event)}</span>
+                    {event.note && <span className={styles.birthdayNote}>{event.note}</span>}
                   </span>
                   <span className={styles.attendants} aria-label="Attendants">
                     {event.attendants.map((attendant) => (
