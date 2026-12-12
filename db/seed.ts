@@ -9,6 +9,7 @@ import { usernameMatches } from "../lib/auth/usernames";
 
 const seedIcons = [
   { name: "Beer", fileName: "beer" },
+  { name: "Birthday Cake", fileName: "birthday-cake" },
   { name: "Car", fileName: "car" },
   { name: "Cat", fileName: "cat" },
   { name: "Chess", fileName: "chess" },
@@ -26,6 +27,7 @@ const seedIcons = [
   { name: "Music", fileName: "music" },
   { name: "Pawn", fileName: "pawn" },
   { name: "Plane", fileName: "plane" },
+  { name: "Poké Ball", fileName: "pokeball" },
   { name: "Scissors", fileName: "scissors" },
   { name: "Skull", fileName: "skull" },
   { name: "Star", fileName: "star" },

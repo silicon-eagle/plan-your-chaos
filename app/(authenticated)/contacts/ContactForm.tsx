@@ -16,6 +16,7 @@ export function ContactForm({ contact, icons, initialIconId, canManage }: {
   const [address, setAddress] = useState(contact?.address ?? "");
   const [phone, setPhone] = useState(contact?.phone ?? "");
   const [email, setEmail] = useState(contact?.email ?? "");
+  const [birthday, setBirthday] = useState(contact?.birthday ?? "");
   const [iconId, setIconId] = useState(initialIconId);
 
   return (
@@ -29,7 +30,10 @@ export function ContactForm({ contact, icons, initialIconId, canManage }: {
           <label>Name (required)
             <input name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required />
           </label>
-          {contact?.userId != null && <p>Changing this name does not change the Reader login.</p>}
+          {contact?.userId != null && <p>Changing this name does not change the name used to sign in.</p>}
+          <label>Birthday
+            <input name="birthday" type="date" autoComplete="bday" value={birthday} onChange={(e) => setBirthday(e.target.value)} />
+          </label>
           <label>Address
             <textarea name="address" autoComplete="street-address" rows={3}
               value={address} onChange={(e) => setAddress(e.target.value)} />

@@ -3,13 +3,22 @@ import { PixelButton } from "@/components/PixelButton/PixelButton";
 import { EventIcon } from "@/components/EventIcon/EventIcon";
 import listStyles from "@/components/EventList/EventList.module.css";
 import pageStyles from "../events/page.module.css";
-import { listContacts } from "@/lib/contacts/data";
+import { contactSortLabels, listContacts, type ContactSort } from "@/lib/contacts/data";
 import { requireHouseholdPageSession } from "../household-session";
+import { ContactSortSelect } from "./ContactSortSelect";
 import styles from "./contacts.module.css";
 
-export default async function ContactsPage() {
+type ContactsPageProps = { searchParams?: Promise<{ sort?: string | string[] }> };
+
+function isContactSort(value: unknown): value is ContactSort {
+  return typeof value === "string" && Object.hasOwn(contactSortLabels, value);
+}
+
+export default async function ContactsPage({ searchParams }: ContactsPageProps = {}) {
   const { user } = await requireHouseholdPageSession();
-  const contacts = await listContacts(user);
+  const requestedSort = (await searchParams)?.sort;
+  const sort = isContactSort(requestedSort) ? requestedSort : "alphabet";
+  const contacts = await listContacts(user, sort);
   const canCreate = user.role === "User";
 
   return (
@@ -19,6 +28,7 @@ export default async function ContactsPage() {
           <Image src="/images/contacts_header.png" alt="Contacts" width={106} height={17} unoptimized />
         </h1>
         <div className={styles.toolbar}>
+          <ContactSortSelect sort={sort} labels={contactSortLabels} />
           {canCreate && <PixelButton href="/contacts/new">Create contact</PixelButton>}
         </div>
         {contacts.length === 0 ? (
@@ -36,6 +46,7 @@ export default async function ContactsPage() {
                   {contact.address && <div><dt>Address</dt><dd>{contact.address}</dd></div>}
                   {contact.phone && <div><dt>Phone</dt><dd>{contact.phone}</dd></div>}
                   {contact.email && <div><dt>Email</dt><dd>{contact.email}</dd></div>}
+                  {contact.birthday && <div><dt>Birthday</dt><dd><time dateTime={contact.birthday}>{contact.birthday}</time></dd></div>}
                 </dl>
                 <div className={styles.actions}>
                   <PixelButton href={`/contacts/${contact.id}`} aria-label={`Edit contact: ${contact.name}`}>

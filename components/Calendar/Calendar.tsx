@@ -6,6 +6,7 @@ import {
   formatDateKey,
   getMonthCalendar,
   getMonthLabel,
+  parseDateKey,
 } from "@/lib/calendar/utils";
 import { CalendarNewButton } from "./CalendarNewButton";
 import type { CalendarEventMarker } from "./CalendarDay";
@@ -23,6 +24,7 @@ type CalendarEventRange = {
   startsAt: Date;
   endsAt: Date;
   marker: CalendarEventMarker;
+  birthdayDate?: string;
 };
 
 function getEventMarker(attendantNames: string[]): CalendarEventMarker {
@@ -80,7 +82,9 @@ export function Calendar({
       const dayEnd = addDays(dayStart, 1);
       const markers = eventRanges
         .filter(
-          (event) => event.startsAt < dayEnd && event.endsAt > dayStart,
+          (event) => event.birthdayDate
+            ? event.birthdayDate === formatDateKey(day.date)
+            : event.startsAt < dayEnd && event.endsAt > dayStart,
         )
         .map((event) => event.marker);
 
@@ -99,6 +103,7 @@ export function Calendar({
         const searchParams = new URLSearchParams({
           from: rangeFromValue,
           to: rangeToValue,
+          birthdays: "true",
         });
         const response = await fetch(`/api/events?${searchParams}`, {
           signal: abortController.signal,
@@ -119,7 +124,7 @@ export function Calendar({
           throw new Error("Event response has an invalid shape");
         }
 
-        const ranges = body.events.map((event: unknown) => {
+        const ranges = body.events.map((event: unknown): CalendarEventRange => {
           if (
             !event ||
             typeof event !== "object" ||
@@ -157,6 +162,12 @@ export function Calendar({
             throw new Error("Event response contains an invalid date");
           }
 
+          if ("birthdayDate" in event) {
+            if (typeof event.birthdayDate !== "string" || !parseDateKey(event.birthdayDate)) {
+              throw new Error("Event response contains an invalid birthday");
+            }
+            return { startsAt, endsAt, marker: "birthday", birthdayDate: event.birthdayDate };
+          }
           return {
             startsAt,
             endsAt,

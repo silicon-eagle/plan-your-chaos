@@ -12,12 +12,13 @@ type CalendarDayProps = {
   eventMarkers?: CalendarEventMarker[];
 };
 
-export type CalendarEventMarker = "tim" | "veerle" | "together" | "default";
+export type CalendarEventMarker = "tim" | "veerle" | "together" | "default" | "birthday";
 
 const markerPaths: Record<CalendarEventMarker, string> = {
   tim: "/icons/eventMarkerBig-tim.png",
   veerle: "/icons/eventMarkerBig-veerle.png",
   together: "/icons/eventMarkerBig-together.png",
+  birthday: "/icons/eventMarkerBig-birthday.png",
   default: "/icons/eventMarker.png",
 };
 
@@ -52,7 +53,7 @@ export function CalendarDay({
         <span className={styles.markers} aria-hidden="true">
           <Image
             className={`${styles.marker} ${styles.fallbackMarker}`}
-            src={markerPaths.default}
+            src={eventMarkers.includes("birthday") ? "/icons/eventMarker-birthday.png" : markerPaths.default}
             alt=""
             width={4}
             height={4}

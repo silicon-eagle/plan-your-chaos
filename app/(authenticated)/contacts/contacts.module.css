@@ -29,7 +29,16 @@
 }
 
 .toolbar {
-  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.toolbar select {
+  width: auto;
+  max-width: 100%;
 }
 
 .actions {

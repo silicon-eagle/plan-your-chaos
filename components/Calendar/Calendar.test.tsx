@@ -88,6 +88,12 @@ describe("Calendar", () => {
         JSON.stringify({
           events: [
             {
+              birthdayDate: "2026-01-15",
+              startsAt: "2026-01-14T23:00:00Z",
+              endsAt: "2026-01-15T23:00:00Z",
+              attendants: [],
+            },
+            {
               startsAt: "2026-01-15T09:00:00.000Z",
               endsAt: "2026-01-15T10:00:00.000Z",
               attendants: [{ name: "Tim" }],
@@ -110,10 +116,12 @@ describe("Calendar", () => {
     render(<Calendar initialDate={new Date(2026, 0, 15)} />);
 
     const day = await screen.findByRole("link", {
-      name: "Thursday, 15 January 2026, 3 events",
+      name: "Thursday, 15 January 2026, 4 events",
     });
 
     await waitFor(() => {
+      expect(day.querySelector('img[src="/icons/eventMarkerBig-birthday.png"]')).toBeInTheDocument();
+      expect(day.querySelector('img[src="/icons/eventMarker-birthday.png"]')).toBeInTheDocument();
       expect(
         day.querySelector('img[src="/icons/eventMarkerBig-tim.png"]'),
       ).toBeInTheDocument();

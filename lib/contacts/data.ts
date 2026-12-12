@@ -1,13 +1,14 @@
 import "server-only";
 
-import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { contacts, icons } from "@/db/schema";
 import { ForbiddenError } from "@/lib/auth/authorization";
 import type { UserRole } from "@/lib/auth/roles";
+import { nextBirthday } from "@/lib/calendar/birthday";
 
 export type Contact = typeof contacts.$inferSelect;
-export type ContactDetails = Pick<Contact, "name" | "address" | "phone" | "email" | "iconId">;
+export type ContactDetails = Pick<Contact, "name" | "address" | "phone" | "email" | "iconId" | "birthday">;
 type Actor = { id: number; role: UserRole };
 
 export function validContactId(id: number) {
@@ -20,10 +21,29 @@ function contactScope(actor: Actor) {
   throw new ForbiddenError();
 }
 
-export function listContacts(actor: Actor) {
-  return db.select({ ...getTableColumns(contacts), iconFile: icons.fileName })
+export const contactSortLabels = {
+  alphabet: "Alphabetical",
+  recent: "Recently edited or added",
+  birthday: "Next birthday",
+  phone: "Phone number",
+} as const;
+export type ContactSort = keyof typeof contactSortLabels;
+
+export async function listContacts(actor: Actor, sort: ContactSort = "alphabet") {
+  const byName = [sql`lower(${contacts.name})`, contacts.id];
+  const order = sort === "recent" ? [desc(contacts.updatedAt), desc(contacts.id)]
+    : sort === "phone" ? [sql`nullif(regexp_replace(${contacts.phone}, '[^0-9]', '', 'g'), '') asc nulls last`, ...byName]
+    : byName;
+  const rows = await db.select({ ...getTableColumns(contacts), iconFile: icons.fileName })
     .from(contacts).innerJoin(icons, eq(contacts.iconId, icons.id)).where(contactScope(actor))
-    .orderBy(sql`lower(${contacts.name})`, contacts.id);
+    .orderBy(...order);
+  if (sort !== "birthday") return rows;
+
+  const today = new Date();
+  return rows.map((contact) => ({
+    contact,
+    next: contact.birthday ? nextBirthday(contact.birthday, today)?.getTime() ?? Infinity : Infinity,
+  })).sort((a, b) => a.next === b.next ? 0 : a.next - b.next).map(({ contact }) => contact);
 }
 
 export function listContactIcons() {
@@ -49,7 +69,7 @@ export async function createContact(actor: Actor, details: ContactDetails) {
 }
 
 export async function updateContact(actor: Actor, id: number, details: ContactDetails) {
-  const [updated] = await db.update(contacts).set(details)
+  const [updated] = await db.update(contacts).set({ ...details, updatedAt: sql`now()` })
     .where(and(eq(contacts.id, id), contactScope(actor))).returning({ id: contacts.id });
   return Boolean(updated);
 }

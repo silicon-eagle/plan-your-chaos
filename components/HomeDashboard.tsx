@@ -21,6 +21,7 @@ export function HomeDashboard({ canEdit, initialDate }: HomeDashboardProps) {
         <EventList
           from={now}
           to={endOfTime}
+          nextBirthdayOnly
           showFilters={false}
           compact
           showHeader
