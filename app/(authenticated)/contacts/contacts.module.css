@@ -29,6 +29,8 @@
 }
 
 .toolbar {
+  --filter-control-height: 3rem;
+
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -36,9 +38,19 @@
   gap: 1rem;
 }
 
-.toolbar select {
-  width: auto;
+.toolbar .actions {
+  min-width: 0;
+}
+
+.toolbar select,
+.toolbar input {
+  width: 21rem;
   max-width: 100%;
+}
+
+.toolbar input::placeholder {
+  color: inherit;
+  opacity: 1;
 }
 
 .actions {
@@ -84,8 +96,13 @@
 }
 
 .card dl {
-  display: grid;
-  gap: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+}
+
+.fullRow {
+  flex-basis: 100%;
 }
 
 .card dl:empty {

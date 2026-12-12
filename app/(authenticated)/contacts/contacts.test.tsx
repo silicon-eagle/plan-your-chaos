@@ -44,6 +44,25 @@ beforeEach(() => {
 });
 
 describe("contacts directory", () => {
+  it("filters immediately by case-insensitive name prefix and restores cleared results", async () => {
+    mocks.query.mockResolvedValue({ rows: [
+      [1, "Beth", null, null, null, null, 7, null, "2026-01-01", "cat"],
+      [2, "Tim", null, null, null, null, 7, null, "2026-01-01", "cat"],
+      [3, "toby", null, null, null, null, 7, null, "2026-01-01", "cat"],
+    ] });
+    render(await ContactsPage());
+    const search = screen.getByRole("searchbox", { name: "Search contacts" });
+    const names = () => screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent);
+    fireEvent.change(search, { target: { value: "t" } });
+    expect(names()).toEqual(["Tim", "toby"]);
+    fireEvent.change(search, { target: { value: "TO" } });
+    expect(names()).toEqual(["toby"]);
+    fireEvent.change(search, { target: { value: "Tom" } });
+    expect(screen.getByRole("status")).toHaveTextContent("No matching contacts.");
+    fireEvent.change(search, { target: { value: "" } });
+    expect(names()).toEqual(["Beth", "Tim", "toby"]);
+  });
+
   it("applies the selected sort without a submit button", async () => {
     render(await ContactsPage());
     fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "recent" } });
@@ -102,6 +121,7 @@ describe("contacts directory", () => {
   });
 
   it.each([
+    ["address", /order by lower\("contacts"\."address"\) asc nulls last, lower\("contacts"\."name"\)/i],
     ["recent", /order by "contacts"\."updated_at" desc, "contacts"\."id" desc/i],
     ["phone", /order by nullif\(regexp_replace\("contacts"\."phone".*nulls last, lower\("contacts"\."name"\)/i],
   ] as const)("applies the %s sort to the directory query", async (sort, order) => {
