@@ -23,6 +23,7 @@ function contactScope(actor: Actor) {
 
 export const contactSortLabels = {
   alphabet: "Alphabetical",
+  address: "Address",
   recent: "Recently edited or added",
   birthday: "Next birthday",
   phone: "Phone number",
@@ -32,6 +33,7 @@ export type ContactSort = keyof typeof contactSortLabels;
 export async function listContacts(actor: Actor, sort: ContactSort = "alphabet") {
   const byName = [sql`lower(${contacts.name})`, contacts.id];
   const order = sort === "recent" ? [desc(contacts.updatedAt), desc(contacts.id)]
+    : sort === "address" ? [sql`lower(${contacts.address}) asc nulls last`, ...byName]
     : sort === "phone" ? [sql`nullif(regexp_replace(${contacts.phone}, '[^0-9]', '', 'g'), '') asc nulls last`, ...byName]
     : byName;
   const rows = await db.select({ ...getTableColumns(contacts), iconFile: icons.fileName })
